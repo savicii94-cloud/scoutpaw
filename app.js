@@ -752,7 +752,8 @@
     map = L.map('map', {
       center: DEFAULT_CENTER_LATLNG,
       zoom: DEFAULT_ZOOM,
-      zoomControl: false
+      zoomControl: false,
+      doubleClickZoom: false
     });
     L.control.zoom({ position: 'topright' }).addTo(map);
     var tileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -786,8 +787,59 @@
     : L.layerGroup();
   stationLayer.addTo(map);
 
-  map.on('click', function (e) {
-    if (document.getElementById('formSheet').classList.contains('show')) return;
+  /* A plain tap/click on the map does nothing -- avoids accidental pins
+     while panning or tapping near a marker. Dropping a pin (to add a
+     station or report an animal) now needs a deliberate long-press or
+     double-click. Explicit UI (the Add button, empty-hint CTA, search
+     result picks, Locate me) still drops a pin instantly -- this only
+     changes bare taps directly on the map surface. */
+  var LONG_PRESS_MS = 550;
+  var LONG_PRESS_MOVE_TOLERANCE = 12;
+  var longPressTimer = null;
+  var longPressStart = null;
+  var longPressRing = document.getElementById('longPressRing');
+
+  function canDropPin() {
+    return !document.getElementById('formSheet').classList.contains('show');
+  }
+  function showLongPressRing(containerPoint) {
+    var mapRect = map.getContainer().getBoundingClientRect();
+    longPressRing.style.left = (mapRect.left + containerPoint.x) + 'px';
+    longPressRing.style.top = (mapRect.top + containerPoint.y) + 'px';
+    // force reflow so the transition reliably restarts on rapid re-press
+    void longPressRing.offsetWidth;
+    longPressRing.classList.add('active');
+  }
+  function hideLongPressRing() {
+    longPressRing.classList.remove('active');
+  }
+  function cancelLongPress() {
+    if (longPressTimer) { clearTimeout(longPressTimer); longPressTimer = null; }
+    longPressStart = null;
+    hideLongPressRing();
+  }
+
+  map.on('mousedown', function (e) {
+    if (!canDropPin()) return;
+    cancelLongPress();
+    longPressStart = e.containerPoint;
+    showLongPressRing(e.containerPoint);
+    longPressTimer = setTimeout(function () {
+      longPressTimer = null;
+      hideLongPressRing();
+      activateAddPin(e.latlng.lat, e.latlng.lng);
+    }, LONG_PRESS_MS);
+  });
+  map.on('mousemove', function (e) {
+    if (!longPressTimer || !longPressStart) return;
+    if (e.containerPoint.distanceTo(longPressStart) > LONG_PRESS_MOVE_TOLERANCE) cancelLongPress();
+  });
+  map.on('mouseup', cancelLongPress);
+  map.on('dragstart', cancelLongPress);
+  map.on('zoomstart', cancelLongPress);
+
+  map.on('dblclick', function (e) {
+    if (!canDropPin()) return;
     activateAddPin(e.latlng.lat, e.latlng.lng);
   });
 
