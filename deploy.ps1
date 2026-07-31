@@ -1,31 +1,38 @@
-# Deploys the ScoutPaw static site straight to the existing Netlify site via
-# the Deploy API - no git, no CLI install needed.
-# Token lives one level up in ../.netlify-token, outside this folder, so it's
-# never at risk of being swept into the deploy zip itself.
+# Deploys the ScoutPaw static site to GitHub Pages via a git push -- no
+# CLI install needed beyond git itself, which is already present.
+# Token lives one level up in ../.github-token, outside this folder, so it's
+# never at risk of being swept into a commit. It's only embedded in the
+# remote URL transiently for the push itself, then the URL is reset to a
+# token-free form so nothing sensitive persists in .git/config.
 
 $ErrorActionPreference = "Stop"
 
-$siteId = "2b48197e-9729-4fd0-8c1f-ee5b22e58add"
 $projectDir = $PSScriptRoot
-$tokenPath = Join-Path $projectDir "..\.netlify-token"
+$tokenPath = Join-Path $projectDir "..\.github-token"
 $token = (Get-Content $tokenPath -Raw).Trim()
+$repo = "savicii94-cloud/scoutpaw"
+$plainUrl = "https://github.com/$repo.git"
+$authUrl = "https://x-access-token:$token@github.com/$repo.git"
 
-$zipPath = Join-Path ([System.IO.Path]::GetTempPath()) "scoutpaw-deploy.zip"
-if (Test-Path $zipPath) { Remove-Item $zipPath -Force -ErrorAction SilentlyContinue }
+Set-Location $projectDir
 
-$files = @("index.html", "style.css", "app.js", "manifest.json", "sw.js", "icon-192.png", "icon-512.png") | ForEach-Object { Join-Path $projectDir $_ }
-Compress-Archive -Path $files -DestinationPath $zipPath -CompressionLevel Optimal
+git config user.email "scoutpaw@deploy.local" | Out-Null
+git config user.name "ScoutPaw Deploy" | Out-Null
 
-Write-Host "Deploying $($files.Count) files to Netlify site $siteId..."
+git add -A
+$staged = git diff --cached --name-only
+if (-not $staged) {
+  Write-Host "No changes to deploy."
+  exit 0
+}
 
-$response = Invoke-RestMethod `
-  -Uri "https://api.netlify.com/api/v1/sites/$siteId/deploys" `
-  -Method Post `
-  -Headers @{ Authorization = "Bearer $token" } `
-  -ContentType "application/zip" `
-  -InFile $zipPath
+git commit -m "Deploy $(Get-Date -Format 'yyyy-MM-dd HH:mm')" | Out-Null
 
-Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
+git remote set-url origin $authUrl
+try {
+  git push origin main
+} finally {
+  git remote set-url origin $plainUrl
+}
 
-Write-Host "Deploy created: state=$($response.state) id=$($response.id)"
-Write-Host "Live URL: $($response.ssl_url)"
+Write-Host "Deployed. Live in a minute or two at: https://savicii94-cloud.github.io/scoutpaw/"

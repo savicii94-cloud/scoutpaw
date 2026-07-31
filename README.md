@@ -5,7 +5,9 @@ map (or search an address) to drop a station, mark it as water/food/both,
 and the community keeps it "alive" by tapping refill/confirm buttons —
 each station's health decays over ~5 days without a refill.
 
-Live site: https://scoutpaw.netlify.app/
+Live site: https://savicii94-cloud.github.io/scoutpaw/ (moved here 2026-07-31 from
+Netlify after its free-tier usage was exhausted — the old
+https://scoutpaw.netlify.app/ deploy still exists but is no longer updated)
 
 ## Stack & why
 
@@ -40,10 +42,23 @@ Live site: https://scoutpaw.netlify.app/
 - `migration.sql` — schema additions for the feature pack below (photos,
   activity log, wishlist, adoption, animal reports). Idempotent, run once
   in the Supabase SQL Editor.
-- `deploy.ps1` — pushes `index.html`/`style.css`/`app.js` straight to the
-  live Netlify site via their Deploy API (no git, no CLI install). The
-  Netlify personal access token it reads lives at `../.netlify-token`,
-  one level above this folder.
+- `deploy.ps1` — commits any changes and pushes to the `main` branch of
+  the `savicii94-cloud/scoutpaw` GitHub repo, which GitHub Pages serves
+  directly (usually live within a minute or two of the push). The GitHub
+  personal access token it reads lives at `../.github-token`, one level
+  above this folder, and is only embedded in the git remote URL
+  transiently for the push itself.
+
+## Deploy history
+
+- **GitHub Pages** (current, since 2026-07-31): `deploy.ps1` does
+  `git add -A && git commit && git push`. Free, no usage quota for a
+  static site this size.
+- **Netlify** (used 2026-07-30 to 2026-07-31): deployed via their Deploy
+  API from a zip, no git involved. Abandoned after the account's free-tier
+  usage ran out. `.netlify-token` and the original Netlify-based
+  `deploy.ps1` logic are no longer used but the info is kept here in case
+  it's ever worth switching back.
 
 ## Supabase
 
@@ -150,16 +165,16 @@ to keep its health up), the app also has:
 
 ## Known open items
 
-1. **Onboarding-screen caching on Netlify.** The onboarding card (logo +
-   "Welcome to ScoutPaw" + description) is meant to show once per browser
-   (tracked via a `hasOnboarded` flag in `localStorage`/prefs) and then
-   never again on that device. On the live Netlify URL it's been reported
-   as not appearing at all, while it does appear when opening the file
-   locally — this smells like either a stale Netlify deploy (drag-and-drop
-   deploys can silently create a *new* site instead of updating the old
-   one) or a genuine `localStorage` persistence quirk. Worth checking in
-   a real browser devtools session against the live URL, not just this
-   sandbox.
+1. **Onboarding-screen caching (originally seen on Netlify).** The
+   onboarding card (logo + "Welcome to ScoutPaw" + description) is meant
+   to show once per browser (tracked via a `hasOnboarded` flag in
+   `localStorage`/prefs) and then never again on that device. It was
+   reported missing on the live Netlify URL while working locally — the
+   suspected cause was a stale Netlify deploy (drag-and-drop deploys can
+   silently create a *new* site instead of updating the old one). Since
+   the move to GitHub Pages (git push, not drag-and-drop) that specific
+   failure mode shouldn't be possible anymore, but it hasn't been
+   re-confirmed against the new URL.
 2. **No way to re-open onboarding once dismissed.** Planned fix: a small
    "About ScoutPaw" link/button in the Community Stats sheet that clears
    `hasOnboarded` and re-shows the card.
