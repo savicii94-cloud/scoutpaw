@@ -779,6 +779,13 @@
   map.invalidateSize();
   requestAnimationFrame(function () { map.invalidateSize(); });
   setTimeout(function () { map.invalidateSize(); }, 300);
+  /* Pages opened in a background tab (common when a link is opened "in a
+     new tab") can have layout/rAF throttled by the browser, so the calls
+     above may still catch a 0x0 size. Catching up once the tab is actually
+     shown covers that case too. */
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') map.invalidateSize();
+  });
 
   /* Station markers live in a cluster group so the map stays readable
      with a lot of stations. Falls back to a plain layer group (no
