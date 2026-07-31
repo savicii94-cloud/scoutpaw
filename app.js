@@ -768,6 +768,18 @@
     return;
   }
 
+  /* Leaflet measures #map's pixel size once, synchronously, at construction.
+     If that happens to run before the browser's first layout pass has
+     settled (no build step here to defer this script, and nothing else on
+     the page forces an earlier layout), it caches a 0x0 size -- every
+     bounds-dependent calculation after that (viewport-aware empty state,
+     marker-cluster visibility) then silently sees an empty map forever,
+     with no error. invalidateSize() forces a fresh measurement; calling it
+     more than once catches slower layouts (webfont swap, etc.) too. */
+  map.invalidateSize();
+  requestAnimationFrame(function () { map.invalidateSize(); });
+  setTimeout(function () { map.invalidateSize(); }, 300);
+
   /* Station markers live in a cluster group so the map stays readable
      with a lot of stations. Falls back to a plain layer group (no
      clustering, same add/remove API) if the CDN plugin didn't load. */
