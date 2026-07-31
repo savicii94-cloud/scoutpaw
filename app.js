@@ -1600,16 +1600,25 @@
   /* Reacts to panning/zooming, not just to filters -- "no stations in this
      area" should show as soon as you pan somewhere empty, even if the
      station list globally isn't empty. Registered once, not per-render. */
+  var emptyHintDismissed = false;
   function updateEmptyHint() {
     var visible = state.lastVisibleStations || [];
     var bounds = map.getBounds();
     var inView = visible.some(function (s) { return bounds.contains([s.lat, s.lng]); });
-    document.getElementById('emptyHint').classList.toggle('show', state.stations.length > 0 && !inView);
+    var shouldShow = state.stations.length > 0 && !inView && !emptyHintDismissed;
+    document.getElementById('emptyHint').classList.toggle('show', shouldShow);
   }
   map.on('moveend zoomend', updateEmptyHint);
+  // Dismissing only clears it for the current view -- panning/zooming
+  // again re-arms it, so it isn't permanently silenced app-wide.
+  map.on('movestart zoomstart', function () { emptyHintDismissed = false; });
   document.getElementById('emptyHintCta').addEventListener('click', function () {
     var c = map.getCenter();
     activateAddPin(c.lat, c.lng);
+  });
+  document.getElementById('emptyHintClose').addEventListener('click', function () {
+    emptyHintDismissed = true;
+    updateEmptyHint();
   });
 
   /* ---------------- ANIMAL REPORT MARKERS ---------------- */

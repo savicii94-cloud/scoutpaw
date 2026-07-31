@@ -637,22 +637,43 @@ button.busy::after{
 .tooltip.show.pos-above{ transform:translate(-50%, calc(-100% - 9px)); }
 .tooltip.show.pos-below{ transform:translate(-50%, 9px); }
 
-/* ============ EMPTY HINT ============ */
+/* ============ EMPTY HINT ============
+   A slim, dismissible banner -- NOT a centered modal-like card. It sits
+   just under the filter row so it never covers the middle of the map,
+   and it's small/quiet by design since with a small or regionally-
+   clustered dataset this can legitimately be visible for long stretches
+   (e.g. anyone panned outside the seeded region) -- it must never feel
+   like it's blocking the app. */
 .emptyhint{
-  position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); z-index:40;
+  position:fixed; top:112px; left:14px; right:14px; z-index:40;
+  margin:0 auto; max-width:420px;
   background:var(--glass-strong); backdrop-filter:blur(var(--blur)); -webkit-backdrop-filter:blur(var(--blur));
   border:1px solid var(--border);
-  border-radius:var(--radius-card); box-shadow:var(--shadow-glass); padding:20px 24px; max-width:270px; text-align:center;
-  pointer-events:none; display:none; opacity:0; transition:opacity .25s ease, transform .25s ease;
+  border-radius:var(--radius-pill); box-shadow:var(--shadow-soft);
+  padding:8px 8px 8px 14px;
+  display:flex; align-items:center; gap:9px;
+  pointer-events:none; opacity:0; transform:translateY(-6px);
+  transition:opacity .2s ease, transform .2s ease, visibility .2s ease;
+  visibility:hidden;
 }
-.emptyhint.show{display:block; pointer-events:auto; opacity:1;}
-.emptyhint .emo{font-size:28px; display:block; margin-bottom:8px;}
-.emptyhint h3{font-family:var(--font-display); font-size:15px; margin:0 0 4px; font-weight:800; letter-spacing:-.01em;}
-.emptyhint p{font-size:12.5px; color:var(--ink-soft); margin:0;}
+.emptyhint.show{pointer-events:auto; opacity:1; transform:translateY(0); visibility:visible;}
+.emptyhint .emo{font-size:16px; flex:none; line-height:1;}
+.emptyhint-text{flex:1; min-width:0;}
+.emptyhint h3{
+  font-family:var(--font-display); font-size:12px; margin:0; font-weight:700; letter-spacing:-.01em;
+  color:var(--ink); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+.emptyhint p{display:none;}
 .emptyhint-cta{
-  margin-top:14px; width:100%; background:var(--brand-gradient); color:var(--brand-ink); border:none;
-  border-radius:var(--radius-btn); padding:11px; font-family:var(--font-display); font-size:13.5px; font-weight:700;
-  cursor:pointer; box-shadow:var(--shadow-soft); transition:transform var(--ease), filter var(--ease);
+  flex:none; background:var(--brand-gradient); color:var(--brand-ink); border:none;
+  border-radius:var(--radius-pill); padding:7px 13px; font-family:var(--font-display); font-size:12px; font-weight:700;
+  cursor:pointer; transition:transform var(--ease), filter var(--ease);
 }
-.emptyhint-cta:active{transform:scale(.97);}
+.emptyhint-cta:active{transform:scale(.95);}
 @media (hover:hover){ .emptyhint-cta:hover{filter:brightness(1.06);} }
+.emptyhint-close{
+  flex:none; width:26px; height:26px; border-radius:50%; background:none; border:none;
+  color:var(--ink-faint); display:flex; align-items:center; justify-content:center; cursor:pointer;
+  transition:background var(--ease), color var(--ease);
+}
+@media (hover:hover){ .emptyhint-close:hover{background:var(--bg); color:var(--ink-soft);} }
