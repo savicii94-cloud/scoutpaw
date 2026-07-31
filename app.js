@@ -74,6 +74,7 @@
     water: '\uD83D\uDCA7', food: '\uD83E\uDD63', both: '\uD83E\uDD63\uD83D\uDCA7',
     cats: '\uD83D\uDC31', dogs: '\uD83D\uDC15', birds: '\uD83D\uDC26', other: '\uD83D\uDC3E'
   };
+  var REASON_KEYS = ['empty', 'broken', 'removed', 'unsafe', 'other'];
   var NEED_DEFS = [
     { k: 'bowl', icon: '\uD83C\uDF7D\uFE0F', labelKey: 'needBowl' },
     { k: 'shelter', icon: '\uD83C\uDFE0', labelKey: 'needShelter' },
@@ -124,8 +125,8 @@
       filterNeedsRefill: 'Needs refill', filterNearMe: 'Near me', filterFlagged: 'Show flagged',
       statsStations: 'stations', statsHealthy: 'healthy',
       statsRefillsWeek: 'refills this week', statsVolunteers: 'volunteers',
-      emptyTitle: 'No stations here yet',
-      emptyBody: 'Be the first to add a water or food station for animals in this area.',
+      emptyTitle: 'No stations have been added in this area yet',
+      emptyBody: 'Be the first to help local animals.',
       flaggedNotice: 'Several neighbors reported this station may no longer exist. Tap "Still here" if you can confirm it.',
       toastStationAdded: 'Station added. Thank you! \uD83D\uDC3E',
       toastRefill: 'Marked as refilled',
@@ -203,7 +204,30 @@
       tipSettings: 'Nickname, appearance, and more',
       tipLocate: 'Center the map on your location',
       tipUrgent: 'See which stations need help most',
-      tipAdd: 'Drop a pin to add a new station'
+      tipAdd: 'Drop a pin to add a new station',
+      statusFresh: 'Fresh', statusGood: 'Good', statusAttention: 'Needs attention',
+      statusNeedsRefill: 'Needs refill', statusEmpty: 'Empty',
+      credibilityConfirmations: 'Confirmed by {n} neighbors',
+      credibilityConfirmationsZero: 'Not yet confirmed by anyone',
+      reliabilityVerified: 'Verified', reliabilityUnverified: 'Unverified', reliabilityFlagged: 'Flagged',
+      reportReasonPrompt: 'What’s wrong?',
+      reasonEmpty: 'Empty', reasonBroken: 'Broken', reasonRemoved: 'Removed', reasonUnsafe: 'Unsafe', reasonOther: 'Other',
+      reportReasonCancel: 'Cancel',
+      photoViewAria: 'View photo larger',
+      navGoogleMaps: 'Google Maps', navAppleMaps: 'Apple Maps', navDirections: 'Directions',
+      filterTypeBoth: 'Both', tipTypeBoth: 'Only stations with both water and food',
+      filterRecentlyAdded: 'Recently added', tipRecentlyAdded: 'Stations added in the last 7 days',
+      clearFilters: 'Clear filters', tipClearFilters: 'Reset all filters',
+      legendTitle: 'What the colors mean',
+      legendHealthy: 'Fresh — recently refilled',
+      legendAttention: 'Needs attention soon',
+      legendRefill: 'Needs a refill',
+      legendFlagged: 'Reported as possibly missing',
+      legendVerify: 'Tap "Still here" to confirm a station, or refill it to keep it healthy — anyone can help, no account needed.',
+      aboutScoutPaw: 'About ScoutPaw',
+      impactTitle: 'Our impact',
+      impactStations: 'Stations', impactMembers: 'Community members',
+      impactRefills: 'Refills completed', impactCountries: 'Countries supported'
     },
     sr: {
       appTagline: 'Stanice sa vodom i hranom za \u017eivotinje',
@@ -246,8 +270,8 @@
       filterNeedsRefill: 'Treba napuniti', filterNearMe: 'U blizini', filterFlagged: 'Prika\u017ei prijavljene',
       statsStations: 'stanica', statsHealthy: 'zdravih',
       statsRefillsWeek: 'punjenja ove nedelje', statsVolunteers: 'volontera',
-      emptyTitle: 'Ovde jo\u0161 nema stanica',
-      emptyBody: 'Budi prvi/a koji \u0107e dodati stanicu sa vodom ili hranom za \u017eivotinje u ovoj oblasti.',
+      emptyTitle: 'U ovoj oblasti jo\u0161 nema stanica',
+      emptyBody: 'Budi prvi/a koji/a pomo\u017ee lokalnim \u017eivotinjama.',
       flaggedNotice: 'Vi\u0161e kom\u0161ija je prijavilo da ova stanica mo\u017eda vi\u0161e ne postoji. Ako je i dalje tu, potvrdi dugmetom "Jo\u0161 uvek postoji".',
       toastStationAdded: 'Stanica je dodata. Hvala! \uD83D\uDC3E',
       toastRefill: 'Ozna\u010deno kao dopunjeno',
@@ -325,7 +349,30 @@
       tipSettings: 'Nadimak, izgled, i jo\u0161 toga',
       tipLocate: 'Centriraj mapu na tvoju lokaciju',
       tipUrgent: 'Vidi kojima stanicama najvi\u0161e treba pomo\u0107',
-      tipAdd: 'Postavi pin da doda\u0161 novu stanicu'
+      tipAdd: 'Postavi pin da doda\u0161 novu stanicu',
+      statusFresh: 'Sve\u017ee', statusGood: 'Dobro', statusAttention: 'Treba pa\u017enju',
+      statusNeedsRefill: 'Treba dopuniti', statusEmpty: 'Prazno',
+      credibilityConfirmations: 'Potvrdilo {n} kom\u0161ija',
+      credibilityConfirmationsZero: 'Jo\u0161 niko nije potvrdio',
+      reliabilityVerified: 'Potvr\u0111eno', reliabilityUnverified: 'Nepotvr\u0111eno', reliabilityFlagged: 'Prijavljeno',
+      reportReasonPrompt: '\u0160ta nije u redu?',
+      reasonEmpty: 'Prazno', reasonBroken: 'Polomljeno', reasonRemoved: 'Uklonjeno', reasonUnsafe: 'Nebezbedno', reasonOther: 'Ostalo',
+      reportReasonCancel: 'Otka\u017ei',
+      photoViewAria: 'Prika\u017ei fotografiju uve\u0107ano',
+      navGoogleMaps: 'Google Maps', navAppleMaps: 'Apple Maps', navDirections: 'Pravac',
+      filterTypeBoth: 'Oboje', tipTypeBoth: 'Samo stanice sa vodom i hranom',
+      filterRecentlyAdded: 'Nedavno dodato', tipRecentlyAdded: 'Stanice dodate u poslednjih 7 dana',
+      clearFilters: 'Ukloni filtere', tipClearFilters: 'Resetuj sve filtere',
+      legendTitle: '\u0160ta boje zna\u010de',
+      legendHealthy: 'Sve\u017ee \u2014 nedavno dopunjeno',
+      legendAttention: 'Uskoro treba pa\u017enju',
+      legendRefill: 'Treba dopuniti',
+      legendFlagged: 'Prijavljeno kao mogu\u0107e nepostoje\u0107e',
+      legendVerify: 'Dodirni "Jo\u0161 uvek postoji" da potvrdi\u0161 stanicu, ili je dopuni da ostane zdrava \u2014 svako mo\u017ee pomo\u0107i, nije potreban nalog.',
+      aboutScoutPaw: 'O ScoutPaw-u',
+      impactTitle: 'Na\u0161 uticaj',
+      impactStations: 'Stanica', impactMembers: '\u010clanova zajednice',
+      impactRefills: 'Dopunjavanja', impactCountries: 'Podr\u017eanih zemalja'
     }
   };
 
@@ -336,7 +383,7 @@
     deviceId: '',
     soundOn: true,
     stations: [],
-    filters: { water:false, food:false, cats:false, dogs:false, birds:false, other:false, needsRefill:false, hasNeeds:false, nearMe:false, mine:false, showFlagged:false, showReports:false },
+    filters: { water:false, food:false, typeBoth:false, cats:false, dogs:false, birds:false, other:false, needsRefill:false, hasNeeds:false, recentlyAdded:false, nearMe:false, mine:false, showFlagged:false, showReports:false },
     userLoc: null,
     pendingLatLng: null,
     editingId: null,
@@ -495,13 +542,13 @@
      configured, so the activity section still shows something while
      testing without a backend. */
   var EventsDB = {
-    async log(stationId, type, actor) {
+    async log(stationId, type, actor, detail) {
       if (supabaseReady) {
         try {
           await fetch(SUPABASE_URL + '/rest/v1/station_events', {
             method: 'POST',
             headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ station_id: stationId, type: type, actor: actor || '' })
+            body: JSON.stringify({ station_id: stationId, type: type, actor: actor || '', detail: detail || '' })
           });
         } catch (e) { /* best-effort */ }
         return;
@@ -509,7 +556,7 @@
       try {
         var key = 'scoutpaw:events:' + stationId;
         var list = JSON.parse(localStorage.getItem(key) || '[]');
-        list.unshift({ type: type, actor: actor || '', createdAt: Date.now() });
+        list.unshift({ type: type, actor: actor || '', detail: detail || '', createdAt: Date.now() });
         localStorage.setItem(key, JSON.stringify(list.slice(0, 20)));
       } catch (e) { /* best-effort */ }
     },
@@ -521,7 +568,7 @@
           });
           if (!res.ok) return [];
           var rows = await res.json();
-          return rows.map(function (r) { return { type: r.type, actor: r.actor, createdAt: Date.parse(r.created_at) }; });
+          return rows.map(function (r) { return { type: r.type, actor: r.actor, detail: r.detail || '', createdAt: Date.parse(r.created_at) }; });
         } catch (e) { return []; }
       }
       try {
@@ -632,6 +679,28 @@
     if (pct >= 20) return getCss('--h-low');
     return getCss('--h-critical');
   }
+  /* Markers use a simpler 3-color + flagged hierarchy than the bars do --
+     easier to tell apart at a glance/distance than 5 close shades of
+     green/yellow/orange. Bars and sorting still use the full computeHealth()
+     percentage; only the marker pin color and the urgent-pulse threshold
+     are bucketed. */
+  function markerTier(pct) {
+    if (pct >= 65) return 'healthy';
+    if (pct >= 30) return 'attention';
+    return 'refill';
+  }
+  function markerTierColor(tier) {
+    if (tier === 'healthy') return getCss('--h-healthy');
+    if (tier === 'attention') return getCss('--h-warning');
+    return getCss('--h-critical');
+  }
+  function healthStatusKey(pct) {
+    if (pct >= 85) return 'statusFresh';
+    if (pct >= 65) return 'statusGood';
+    if (pct >= 45) return 'statusAttention';
+    if (pct >= 20) return 'statusNeedsRefill';
+    return 'statusEmpty';
+  }
   var cssCache = {};
   function getCss(varName) {
     if (!cssCache[varName]) {
@@ -697,6 +766,25 @@
     fatalError('The map could not start in this browser: ' + (err && err.message ? err.message : err));
     return;
   }
+
+  /* Station markers live in a cluster group so the map stays readable
+     with a lot of stations. Falls back to a plain layer group (no
+     clustering, same add/remove API) if the CDN plugin didn't load. */
+  var stationLayer = (typeof L.markerClusterGroup === 'function')
+    ? L.markerClusterGroup({
+        maxClusterRadius: 50,
+        spiderfyOnMaxZoom: true,
+        iconCreateFunction: function (cluster) {
+          var count = cluster.getChildCount();
+          var size = count < 10 ? 38 : count < 50 ? 44 : 50;
+          return L.divIcon({
+            html: '<div class="pp-cluster">' + count + '</div>',
+            className: 'pp-cluster-icon', iconSize: [size, size]
+          });
+        }
+      })
+    : L.layerGroup();
+  stationLayer.addTo(map);
 
   map.on('click', function (e) {
     if (document.getElementById('formSheet').classList.contains('show')) return;
@@ -797,7 +885,11 @@
     document.getElementById(name + 'Close').addEventListener('click', function () { closeSheet(name); });
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') { ['form','detail','stats','urgent','report','settings'].forEach(closeSheet); map.closePopup(); }
+    if (e.key === 'Escape') { ['form','detail','stats','urgent','report','settings'].forEach(closeSheet); map.closePopup(); closeLightbox(); }
+    if (document.getElementById('photoLightbox').classList.contains('show')) {
+      if (e.key === 'ArrowLeft') document.getElementById('lightboxPrev').click();
+      if (e.key === 'ArrowRight') document.getElementById('lightboxNext').click();
+    }
   });
 
   /* ---------------- TOOLTIPS ----------------
@@ -1117,6 +1209,7 @@
 
     var submitBtn = document.getElementById('formSubmit');
     submitBtn.disabled = true;
+    submitBtn.classList.add('busy');
 
     var now = Date.now();
     try {
@@ -1150,6 +1243,7 @@
       toast(t('errorSaving'));
     }
     submitBtn.disabled = false;
+    submitBtn.classList.remove('busy');
     closeSheet('form');
     renderMarkers();
     renderStatsPill();
@@ -1191,10 +1285,15 @@
 
     var photosHtml = '';
     if (s.photos && s.photos.length) {
-      photosHtml = '<div class="photos">' + s.photos.map(function (p) {
-        return '<img src="' + escapeAttr(p) + '" loading="lazy" onerror="this.style.display=\'none\'">';
+      photosHtml = '<div class="photos">' + s.photos.map(function (p, i) {
+        return '<button type="button" class="photothumb" data-i="' + i + '" aria-label="' + t('photoViewAria') + '">' +
+          '<img src="' + escapeAttr(p) + '" loading="lazy" onerror="this.closest(\'.photothumb\').style.display=\'none\'">' +
+        '</button>';
       }).join('') + '</div>';
     }
+
+    var credHtml = renderCredibility(s);
+    var navHtml = renderNavButtons(s);
 
     var healthHtml = '';
     if (s.type !== 'water') healthHtml += healthBlock(t('foodHealth'), s.foodLastRefill, 'food');
@@ -1211,22 +1310,52 @@
       (s.description ? '<p class="detail-desc">' + escapeHtml(s.description) + '</p>' : '') +
       photosHtml +
       adoptHtml +
+      credHtml +
       healthHtml +
+      navHtml +
       '<div class="actionrow">' + actions + '</div>' +
-      '<div class="actionrow" style="margin-top:8px;">' +
+      '<div class="actionrow" id="stillMissingRow" style="margin-top:8px;">' +
         '<div class="actionbtn" data-act="still"><span class="emo">\uD83D\uDC4D</span>' + t('stillHere') + '</div>' +
-        '<div class="actionbtn warn" data-act="missing"><span class="emo">\u26A0\uFE0F</span>' + t('reportMissing') + '</div>' +
+        '<div class="actionbtn warn" id="reportMissingBtn"><span class="emo">\u26A0\uFE0F</span>' + t('reportMissing') + '</div>' +
       '</div>' +
+      '<div id="reasonPickerHost"></div>' +
       '<button class="secondarybtn" id="adoptBtn">' + (s.adoptedBy ? t('unadoptStation') : t('adoptStation')) + '</button>' +
       '<div class="metafoot"><span>' + t('addedBy') + ' ' + (s.createdBy ? escapeHtml(s.createdBy) : t('aNeighbor')) + '</span>' +
         '<button id="editStationBtn">' + t('edit') + '</button></div>' +
       '<div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">' +
         '<div style="font-size:13px;font-weight:600;color:var(--ink-soft);margin-bottom:6px;">' + t('activityTitle') + '</div>' +
-        '<div class="eventlist" id="stationEventList"><div class="eventempty">' + t('loadingShort') + '</div></div>' +
+        '<div class="eventlist" id="stationEventList"><div class="skeleton-row"></div><div class="skeleton-row"></div></div>' +
       '</div>';
 
-    body.querySelectorAll('.actionbtn').forEach(function (el) {
+    body.querySelectorAll('.actionbtn[data-act]').forEach(function (el) {
       el.addEventListener('click', function () { handleStationAction(s.id, el.getAttribute('data-act')); });
+    });
+    body.querySelectorAll('.photothumb').forEach(function (el) {
+      el.addEventListener('click', function () { openLightbox(s.photos, parseInt(el.getAttribute('data-i'), 10)); });
+    });
+    document.getElementById('reportMissingBtn').addEventListener('click', function () {
+      document.getElementById('stillMissingRow').style.display = 'none';
+      var host = document.getElementById('reasonPickerHost');
+      host.innerHTML = renderReasonPicker();
+      var chosen = null;
+      var submitBtn = host.querySelector('#reasonSubmitBtn');
+      host.querySelectorAll('.option').forEach(function (opt) {
+        opt.addEventListener('click', function () {
+          host.querySelectorAll('.option').forEach(function (o) { o.classList.remove('on'); });
+          opt.classList.add('on');
+          chosen = opt.getAttribute('data-v');
+          submitBtn.disabled = false;
+        });
+      });
+      host.querySelector('#reasonCancelBtn').addEventListener('click', function () {
+        host.innerHTML = '';
+        document.getElementById('stillMissingRow').style.display = '';
+      });
+      submitBtn.addEventListener('click', function () {
+        if (!chosen) return;
+        host.innerHTML = '';
+        handleStationAction(s.id, 'missing', chosen);
+      });
     });
     document.getElementById('editStationBtn').addEventListener('click', function () {
       closeSheet('detail');
@@ -1244,6 +1373,7 @@
       list.innerHTML = events.map(function (ev) {
         var actor = ev.actor || t('aNeighbor');
         var text = t('event' + capitalize(camel(ev.type)), { actor: actor });
+        if (ev.detail && REASON_KEYS.indexOf(ev.detail) !== -1) text += ' (' + t('reason' + capitalize(ev.detail)) + ')';
         return '<div class="eventrow"><span>' + escapeHtml(text) + '</span><span class="evwhen">' + fmtEventTime(ev.createdAt) + '</span></div>';
       }).join('');
     });
@@ -1253,13 +1383,84 @@
     var pct = computeHealth(lastRefill);
     var color = healthColor(pct);
     return '<div class="healthblock">' +
-      '<div class="hlabel"><span>' + label + '</span><span class="pct" style="color:' + color + '">' + pct + '%</span></div>' +
+      '<div class="hlabel"><span>' + label + '</span>' +
+        '<span class="hstatus" style="color:' + color + '">' + t(healthStatusKey(pct)) + '<span class="pct">' + pct + '%</span></span>' +
+      '</div>' +
       '<div class="healthbar"><div class="fill" style="width:' + pct + '%; background:' + color + '"></div></div>' +
       '<div class="healthmeta">' + t('lastRefill') + ': ' + fmtSince(lastRefill) + '</div>' +
     '</div>';
   }
 
-  async function handleStationAction(id, act) {
+  /* ---------------- CREDIBILITY ---------------- */
+  function renderCredibility(s) {
+    var flagged = isFlagged(s);
+    var n = s.existsConfirmations || 0;
+    var badgeKey = flagged ? 'reliabilityFlagged' : (n > 0 ? 'reliabilityVerified' : 'reliabilityUnverified');
+    var badgeColor = flagged ? 'var(--h-critical)' : (n > 0 ? 'var(--h-healthy)' : 'var(--ink-faint)');
+    var confirmText = n > 0 ? t('credibilityConfirmations', { n: n }) : t('credibilityConfirmationsZero');
+    return '<div class="credrow">' +
+      '<span class="credbadge" style="color:' + badgeColor + '; border-color:' + badgeColor + '">' + t(badgeKey) + '</span>' +
+      '<span class="credconfirm">' + escapeHtml(confirmText) + '</span>' +
+    '</div>';
+  }
+
+  /* ---------------- NAVIGATION ---------------- */
+  function renderNavButtons(s) {
+    var gmaps = 'https://www.google.com/maps/dir/?api=1&destination=' + s.lat + ',' + s.lng;
+    var amaps = 'https://maps.apple.com/?daddr=' + s.lat + ',' + s.lng;
+    return '<div class="navrow">' +
+      '<a class="navbtn" href="' + gmaps + '" target="_blank" rel="noopener noreferrer">🧭 ' + t('navGoogleMaps') + '</a>' +
+      '<a class="navbtn" href="' + amaps + '" target="_blank" rel="noopener noreferrer">🧭 ' + t('navAppleMaps') + '</a>' +
+    '</div>';
+  }
+
+  /* ---------------- REASONED MISSING REPORT ---------------- */
+  function renderReasonPicker() {
+    return '<div class="reasonpicker">' +
+      '<div class="reasonprompt">' + t('reportReasonPrompt') + '</div>' +
+      '<div class="optionrow">' +
+        REASON_KEYS.map(function (k) { return '<div class="option" data-v="' + k + '">' + t('reason' + capitalize(k)) + '</div>'; }).join('') +
+      '</div>' +
+      '<div class="reasonbtns">' +
+        '<button class="secondarybtn" id="reasonCancelBtn" style="margin-top:0;">' + t('reportReasonCancel') + '</button>' +
+        '<button class="primarybtn" id="reasonSubmitBtn" style="margin-top:0;" disabled>' + t('reportSubmit') + '</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  /* ---------------- PHOTO LIGHTBOX ---------------- */
+  var lightboxPhotos = [];
+  var lightboxIndex = 0;
+  function updateLightbox() {
+    document.getElementById('lightboxImg').src = lightboxPhotos[lightboxIndex] || '';
+    var multi = lightboxPhotos.length > 1;
+    document.getElementById('lightboxPrev').style.display = multi ? '' : 'none';
+    document.getElementById('lightboxNext').style.display = multi ? '' : 'none';
+  }
+  function openLightbox(photos, index) {
+    lightboxPhotos = photos || [];
+    if (!lightboxPhotos.length) return;
+    lightboxIndex = index || 0;
+    updateLightbox();
+    document.getElementById('photoLightbox').classList.add('show');
+  }
+  function closeLightbox() {
+    document.getElementById('photoLightbox').classList.remove('show');
+  }
+  document.getElementById('lightboxClose').addEventListener('click', closeLightbox);
+  document.getElementById('photoLightbox').addEventListener('click', function (e) {
+    if (e.target.id === 'photoLightbox') closeLightbox();
+  });
+  document.getElementById('lightboxPrev').addEventListener('click', function () {
+    lightboxIndex = (lightboxIndex - 1 + lightboxPhotos.length) % lightboxPhotos.length;
+    updateLightbox();
+  });
+  document.getElementById('lightboxNext').addEventListener('click', function () {
+    lightboxIndex = (lightboxIndex + 1) % lightboxPhotos.length;
+    updateLightbox();
+  });
+
+  async function handleStationAction(id, act, reason) {
     var prefs = await loadPrefs();
     var now = Date.now();
     var current = state.stations.filter(function (s) { return s.id === id; })[0];
@@ -1285,7 +1486,7 @@
     state.stations = state.stations.map(function (s) { return s.id === id ? updated : s; });
 
     var actEventType = { food: 'food_refill', water: 'water_refill', still: 'confirmed', missing: 'reported_missing' };
-    await EventsDB.log(id, actEventType[act], state.nickname);
+    await EventsDB.log(id, actEventType[act], state.nickname, reason || '');
     if (prefs.myStationIds.indexOf(id) === -1) {
       prefs.myStationIds.push(id);
       await savePrefs(prefs);
@@ -1333,18 +1534,19 @@
 
   /* ---------------- MARKERS ---------------- */
   function clearMarkers() {
-    state.markers.forEach(function (m) { m.remove(); });
+    stationLayer.clearLayers();
     state.markers = [];
   }
 
   function passesFilters(s) {
     var f = state.filters;
     if (isFlagged(s) && !f.showFlagged) return false;
-    var typeActive = f.water || f.food;
+    var typeActive = f.water || f.food || f.typeBoth;
     if (typeActive) {
       var mWater = f.water && (s.type === 'water' || s.type === 'both');
       var mFood = f.food && (s.type === 'food' || s.type === 'both');
-      if (!mWater && !mFood) return false;
+      var mBoth = f.typeBoth && s.type === 'both';
+      if (!mWater && !mFood && !mBoth) return false;
     }
     var animalKeys = ['cats','dogs','birds','other'];
     var animalActive = animalKeys.some(function (k) { return f[k]; });
@@ -1357,6 +1559,7 @@
       if (worstHealth(s) >= 65) return false;
     }
     if (f.hasNeeds && !((s.needs || []).length)) return false;
+    if (f.recentlyAdded && (Date.now() - s.createdAt) > 7 * DAY_MS) return false;
     if (f.mine && state.myStationIds.indexOf(s.id) === -1) return false;
     if (f.nearMe) {
       if (!state.userLoc) return false;
@@ -1371,11 +1574,12 @@
     visible.forEach(function (s) {
       var flagged = isFlagged(s);
       var pct = worstHealth(s);
-      var color = flagged ? getCss('--flagged') : healthColor(pct);
+      var tier = markerTier(pct);
+      var color = flagged ? getCss('--flagged') : markerTierColor(tier);
       var iconHtml = s.type === 'both'
         ? '<span class="pp-icon-both"><span>' + ICON.food + '</span><span>' + ICON.water + '</span></span>'
         : '<span class="pp-icon-single">' + (s.type === 'water' ? ICON.water : ICON.food) + '</span>';
-      var urgentClass = (!flagged && pct < 45) ? ' urgent' : '';
+      var urgentClass = (!flagged && tier === 'refill') ? ' urgent' : '';
       var html =
         '<div class="pp-marker' + urgentClass + '">' +
           '<div class="pp-pin" style="border-color:' + color + '">' + iconHtml +
@@ -1384,12 +1588,29 @@
           '<div class="pp-tail" style="border-top-color:' + color + '"></div>' +
         '</div>';
       var divIcon = L.divIcon({ html: html, className: 'pp-marker-icon', iconSize: [38, 46], iconAnchor: [19, 46] });
-      var marker = L.marker([s.lat, s.lng], { icon: divIcon }).addTo(map);
+      var marker = L.marker([s.lat, s.lng], { icon: divIcon });
       marker.on('click', function () { openDetail(s); });
+      stationLayer.addLayer(marker);
       state.markers.push(marker);
     });
-    document.getElementById('emptyHint').classList.toggle('show', state.stations.length > 0 && visible.length === 0);
+    state.lastVisibleStations = visible;
+    updateEmptyHint();
   }
+
+  /* Reacts to panning/zooming, not just to filters -- "no stations in this
+     area" should show as soon as you pan somewhere empty, even if the
+     station list globally isn't empty. Registered once, not per-render. */
+  function updateEmptyHint() {
+    var visible = state.lastVisibleStations || [];
+    var bounds = map.getBounds();
+    var inView = visible.some(function (s) { return bounds.contains([s.lat, s.lng]); });
+    document.getElementById('emptyHint').classList.toggle('show', state.stations.length > 0 && !inView);
+  }
+  map.on('moveend zoomend', updateEmptyHint);
+  document.getElementById('emptyHintCta').addEventListener('click', function () {
+    var c = map.getCenter();
+    activateAddPin(c.lat, c.lng);
+  });
 
   /* ---------------- ANIMAL REPORT MARKERS ---------------- */
   function clearReportMarkers() {
@@ -1438,6 +1659,7 @@
     var total = list.length;
     var healthy = 0;
     var refillsWeek = 0;
+    var refillsTotal = 0;
     var contributors = {};
     var now = Date.now();
     list.forEach(function (s) {
@@ -1445,11 +1667,13 @@
       if (s.createdBy) contributors[s.createdBy] = true;
       if (s.foodLastRefill && now - s.foodLastRefill < 7 * DAY_MS) refillsWeek++;
       if (s.waterLastRefill && now - s.waterLastRefill < 7 * DAY_MS) refillsWeek++;
+      refillsTotal += (s.foodRefillCount || 0) + (s.waterRefillCount || 0);
     });
     return {
       total: total,
       healthyPct: total ? Math.round(100 * healthy / total) : 0,
       refillsWeek: refillsWeek,
+      refillsTotal: refillsTotal,
       volunteers: Object.keys(contributors).length
     };
   }
@@ -1463,14 +1687,24 @@
     var st = computeStats();
     document.getElementById('statsTitleText').textContent = t('communityStats');
     document.getElementById('statsBody').innerHTML =
-      '<div class="healthblock"><div class="hlabel"><span>' + t('statsTotalLine', {n: st.total}) + '</span></div></div>' +
+      '<div class="impact-title">' + t('impactTitle') + '</div>' +
+      '<div class="impact-grid">' +
+        '<div class="impact-tile"><div class="impact-num">' + st.total + '</div><div class="impact-label">' + t('impactStations') + '</div></div>' +
+        '<div class="impact-tile"><div class="impact-num">' + st.volunteers + '</div><div class="impact-label">' + t('impactMembers') + '</div></div>' +
+        '<div class="impact-tile"><div class="impact-num">' + st.refillsTotal + '</div><div class="impact-label">' + t('impactRefills') + '</div></div>' +
+        '<div class="impact-tile"><div class="impact-num">3+</div><div class="impact-label">' + t('impactCountries') + '</div></div>' +
+      '</div>' +
       '<div class="healthblock"><div class="hlabel"><span>' + st.healthyPct + '% ' + t('statsHealthyPct') + '</span></div>' +
         '<div class="healthbar"><div class="fill" style="width:' + st.healthyPct + '%; background:' + getCss('--h-healthy') + '"></div></div></div>' +
       '<div class="healthblock"><div class="hlabel"><span>' + t('statsRefillLine', {n: st.refillsWeek}) + '</span></div></div>' +
-      '<div class="healthblock"><div class="hlabel"><span>' + t('statsVolunteerLine', {n: st.volunteers}) + '</span></div></div>' +
       '<p style="font-size:12px;color:var(--ink-faint);margin-top:6px;">' + t('simplifiedNote') + '</p>' +
-      '<button class="secondarybtn" id="exportCsvBtn">' + t('exportData') + '</button>';
+      '<button class="secondarybtn" id="exportCsvBtn">' + t('exportData') + '</button>' +
+      '<button class="secondarybtn" id="aboutBtn">' + t('aboutScoutPaw') + '</button>';
     document.getElementById('exportCsvBtn').addEventListener('click', exportCSV);
+    document.getElementById('aboutBtn').addEventListener('click', function () {
+      closeSheet('stats');
+      showOnboarding();
+    });
     openSheet('stats');
   });
 
@@ -1511,24 +1745,29 @@
   var FILTER_DEFS = [
     { k: 'water', icon: ICON.water, labelKey: 'typeWater', tipKey: 'tipWater' },
     { k: 'food', icon: ICON.food, labelKey: 'typeFood', tipKey: 'tipFood' },
+    { k: 'typeBoth', icon: ICON.both, labelKey: 'filterTypeBoth', tipKey: 'tipTypeBoth' },
     { k: 'cats', icon: ICON.cats, labelKey: 'animalCats', tipKey: 'tipCats' },
     { k: 'dogs', icon: ICON.dogs, labelKey: 'animalDogs', tipKey: 'tipDogs' },
     { k: 'birds', icon: ICON.birds, labelKey: 'animalBirds', tipKey: 'tipBirds' },
     { k: 'needsRefill', icon: '\u26A0\uFE0F', labelKey: 'filterNeedsRefill', tipKey: 'tipNeedsRefill' },
     { k: 'hasNeeds', icon: '\uD83E\uDDE1', labelKey: 'filterHasNeeds', tipKey: 'tipHasNeeds' },
+    { k: 'recentlyAdded', icon: '\uD83C\uDD95', labelKey: 'filterRecentlyAdded', tipKey: 'tipRecentlyAdded' },
     { k: 'nearMe', icon: '\uD83D\uDCCD', labelKey: 'filterNearMe', tipKey: 'tipNearMe' },
     { k: 'mine', icon: '\u2B50', labelKey: 'filterMine', tipKey: 'tipMine' },
     { k: 'showFlagged', icon: '\uD83D\uDEA9', labelKey: 'filterFlagged', tipKey: 'tipShowFlagged' },
     { k: 'showReports', icon: '\uD83D\uDE91', labelKey: 'filterReports', tipKey: 'tipShowReports' }
   ];
+  function anyFilterActive() {
+    return FILTER_DEFS.some(function (f) { return state.filters[f.k]; });
+  }
   function renderFilters() {
     var host = document.getElementById('filters');
     host.innerHTML = FILTER_DEFS.map(function (f) {
       var active = state.filters[f.k] ? ' active' : '';
       return '<div class="chip' + active + '" data-k="' + f.k + '" data-tip="' + escapeAttr(t(f.tipKey)) + '">' + f.icon + ' ' + t(f.labelKey) + '</div>';
-    }).join('');
+    }).join('') + (anyFilterActive() ? '<div class="chip chip-clear" id="clearFiltersChip" data-tip="' + escapeAttr(t('tipClearFilters')) + '">\u2715 ' + t('clearFilters') + '</div>' : '');
     wireTooltips(host);
-    host.querySelectorAll('.chip').forEach(function (el) {
+    host.querySelectorAll('.chip[data-k]').forEach(function (el) {
       el.addEventListener('click', function () {
         var k = el.getAttribute('data-k');
         if (k === 'nearMe' && !state.filters.nearMe && !state.userLoc) {
@@ -1541,6 +1780,15 @@
         if (k === 'showReports') renderReportMarkers();
       });
     });
+    var clearChip = document.getElementById('clearFiltersChip');
+    if (clearChip) {
+      clearChip.addEventListener('click', function () {
+        FILTER_DEFS.forEach(function (f) { state.filters[f.k] = false; });
+        renderFilters();
+        renderMarkers();
+        renderReportMarkers();
+      });
+    }
   }
 
   /* ---------------- SEARCH ---------------- */
@@ -1630,6 +1878,7 @@
     document.getElementById('addBtnText').textContent = t('addStation');
     document.getElementById('emptyTitle').textContent = t('emptyTitle');
     document.getElementById('emptyBody').textContent = t('emptyBody');
+    document.getElementById('emptyHintCtaText').textContent = t('addStation');
     document.getElementById('loadingText').textContent = t('loading');
     document.getElementById('onboardTitle').textContent = t('onboardTitle');
     document.getElementById('onboardDesc').textContent = t('onboardDesc');
@@ -1643,6 +1892,12 @@
     document.getElementById('urgentTitleText').textContent = t('urgentTitle');
     document.getElementById('reportTitleText').textContent = t('reportAnimal');
     document.getElementById('settingsTitleText').textContent = t('settingsTitle');
+    document.getElementById('legendTitleText').textContent = t('legendTitle');
+    document.getElementById('legendHealthyText').textContent = t('legendHealthy');
+    document.getElementById('legendAttentionText').textContent = t('legendAttention');
+    document.getElementById('legendRefillText').textContent = t('legendRefill');
+    document.getElementById('legendFlaggedText').textContent = t('legendFlagged');
+    document.getElementById('legendVerifyText').textContent = t('legendVerify');
 
     document.getElementById('soundBtn').setAttribute('data-tip', t('tipSound'));
     document.getElementById('langBtn').setAttribute('data-tip', t('tipLang'));
@@ -1830,6 +2085,7 @@
     var contact = document.getElementById('rContact').value.trim();
     var btn = document.getElementById('reportSubmitBtn');
     btn.disabled = true;
+    btn.classList.add('busy');
     try {
       var photos = await resolvePhotos(reportPhotoFiles, reportPhotoPreviews);
       await ReportsDB.insert({ lat: latlng[0], lng: latlng[1], description: desc, photo: photos[0] || '', contact: contact });
@@ -1841,6 +2097,7 @@
       toast(t('errorSaving'));
     }
     btn.disabled = false;
+    btn.classList.remove('busy');
   }
 
   /* ---------------- WEATHER NUDGE ---------------- */
@@ -1913,7 +2170,7 @@
     document.getElementById('loading').classList.add('hidden');
 
     if (!prefs.hasOnboarded) {
-      document.getElementById('onboarding').classList.remove('hidden');
+      showOnboarding();
     }
 
     checkWeatherNudge();
@@ -1923,6 +2180,10 @@
     setInterval(function () { renderMarkers(); renderStatsPill(); }, 5 * 60 * 1000);
   }
 
+  function showOnboarding() {
+    document.getElementById('onboardNickname').value = state.nickname || '';
+    document.getElementById('onboarding').classList.remove('hidden');
+  }
   document.getElementById('onboardCta').addEventListener('click', async function () {
     var nick = document.getElementById('onboardNickname').value.trim();
     state.nickname = nick;

@@ -42,6 +42,9 @@ https://scoutpaw.netlify.app/ deploy still exists but is no longer updated)
 - `migration.sql` — schema additions for the feature pack below (photos,
   activity log, wishlist, adoption, animal reports). Idempotent, run once
   in the Supabase SQL Editor.
+- `migration_2.sql` — adds `station_events.detail` (free-text reason for
+  a logged event, e.g. which reason was picked when reporting a station
+  missing). Run once, after `migration.sql`.
 - `deploy.ps1` — commits any changes and pushes to the `main` branch of
   the `savicii94-cloud/scoutpaw` GitHub repo, which GitHub Pages serves
   directly (usually live within a minute or two of the push). The GitHub

@@ -10,6 +10,9 @@
 
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js" crossorigin="anonymous"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.js" crossorigin="anonymous"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet">
@@ -32,6 +35,14 @@
       <div class="onboard-feature"><span class="emo">🥣</span><span id="onboardFeat2">Keep them stocked</span></div>
       <div class="onboard-feature"><span class="emo">🤝</span><span id="onboardFeat3">Built by neighbors</span></div>
     </div>
+    <div class="onboard-legend">
+      <div class="legend-title" id="legendTitleText">What the colors mean</div>
+      <div class="legend-row"><span class="legend-dot" style="background:var(--h-healthy)"></span><span id="legendHealthyText">Fresh — recently refilled</span></div>
+      <div class="legend-row"><span class="legend-dot" style="background:var(--h-warning)"></span><span id="legendAttentionText">Needs attention soon</span></div>
+      <div class="legend-row"><span class="legend-dot" style="background:var(--h-critical)"></span><span id="legendRefillText">Needs a refill</span></div>
+      <div class="legend-row"><span class="legend-dot" style="background:var(--flagged)"></span><span id="legendFlaggedText">Reported as possibly missing</span></div>
+      <p class="legend-verify" id="legendVerifyText">Tap "Still here" to confirm a station, or refill it to keep it healthy — anyone can help, no account needed.</p>
+    </div>
     <div class="field" style="text-align:left;">
       <label id="onboardNicknameLabel">Your nickname (optional)</label>
       <input type="text" id="onboardNickname" placeholder="e.g. Ana — or leave blank">
@@ -48,6 +59,7 @@
   <span class="emo">🐾</span>
   <h3 id="emptyTitle">No stations here yet</h3>
   <p id="emptyBody">Be the first to add one nearby.</p>
+  <button class="emptyhint-cta" id="emptyHintCta"><span id="emptyHintCtaText">Add station</span></button>
 </div>
 
 <div class="topbar">
@@ -166,6 +178,20 @@
     </button>
   </div>
   <div class="sheet-body" id="settingsBody"></div>
+</div>
+
+<!-- PHOTO LIGHTBOX -->
+<div class="lightbox" id="photoLightbox">
+  <button class="lightbox-close" id="lightboxClose" aria-label="Close">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+  </button>
+  <button class="lightbox-nav prev" id="lightboxPrev" aria-label="Previous photo">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+  </button>
+  <img id="lightboxImg" src="" alt="">
+  <button class="lightbox-nav next" id="lightboxNext" aria-label="Next photo">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+  </button>
 </div>
 
 <script src="app.js"></script>
