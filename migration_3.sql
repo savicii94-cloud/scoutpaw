@@ -21,6 +21,9 @@
 --    longer readable by the public; you still see it in the dashboard.
 -- ============================================================
 
+-- All or nothing: if any statement fails, nothing is changed.
+begin;
+
 -- ---------- columns ----------
 alter table public.station_events add column if not exists detail text default '';
 alter table public.stations add column if not exists adopted_device text default '';
@@ -200,3 +203,5 @@ grant select (id, lat, lng, name, description, type, animals, photos, created_by
   exists_confirmations, missing_reporters, needs, adopted_by, adopted_at) on public.stations to anon, authenticated;
 
 notify pgrst, 'reload schema';
+
+commit;
