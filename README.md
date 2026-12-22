@@ -20,18 +20,21 @@ https://scoutpaw.netlify.app/ deploy still exists but is no longer updated)
   This constraint doesn't apply outside that sandbox, but there's no reason
   to migrate back — Leaflet is doing the job fine.
 - **OpenStreetMap** raster tiles (`tile.openstreetmap.org`) — free, no key.
-  At meaningful traffic this should move to a dedicated tile provider
-  (MapTiler / Stadia / self-hosted) per OSM's tile usage policy.
+  Toned down with a CSS filter on `.leaflet-tile-pane` (desaturated in
+  light mode, inverted in dark mode) so the station rings carry the color.
+  CARTO's basemaps were tried and now need an API key. At meaningful
+  traffic this should move to a dedicated tile provider (MapTiler / Stadia /
+  self-hosted) per OSM's tile usage policy.
 - **Nominatim** for geocoding/search — same free/no-key OSM service.
 - **Supabase** (Postgres + PostgREST) for the shared station data — see
   schema below. Plain `fetch()` calls against the REST API, no JS SDK.
 - No build step, no framework — vanilla HTML/CSS/JS, one `<script>` and
   one `<style>` split out from what was previously a single-file artifact.
-- Fonts: Manrope (headings) + Inter (body) + IBM Plex Mono (stat numbers).
+- Fonts: Figtree (everything) + IBM Plex Mono (figures and timestamps).
 
 ## Files
 
-- `index.html` — markup only
+- `index.html` — markup only (logos are files now: `logo.webp`, `favicon.png`)
 - `style.css` — all styling, CSS custom properties define the design
   system at the top (`:root`)
 - `app.js` — all app logic, wrapped in an IIFE with a `main()` that only
@@ -42,9 +45,14 @@ https://scoutpaw.netlify.app/ deploy still exists but is no longer updated)
 - `migration.sql` — schema additions for the feature pack below (photos,
   activity log, wishlist, adoption, animal reports). Idempotent, run once
   in the Supabase SQL Editor.
-- `migration_2.sql` — adds `station_events.detail` (free-text reason for
-  a logged event, e.g. which reason was picked when reporting a station
-  missing). Run once, after `migration.sql`.
+- `migration_2.sql` — adds `station_events.detail`. Superseded: it's
+  included in `migration_3.sql`.
+- `migration_3.sql` — **safer writes + edit history.** Every action goes
+  through a server function instead of a raw row update; adds
+  `station_revisions` (edit history with restore); ties adoptions to a
+  device; hides animal-report contact details from the public. Run once,
+  after `migration.sql`, **before deploying the app version that uses it**
+  (the app calls these functions and won't save actions without them).
 - `deploy.ps1` — commits any changes and pushes to the `main` branch of
   the `savicii94-cloud/scoutpaw` GitHub repo, which GitHub Pages serves
   directly (usually live within a minute or two of the push). The GitHub
@@ -62,6 +70,12 @@ https://scoutpaw.netlify.app/ deploy still exists but is no longer updated)
   usage ran out. `.netlify-token` and the original Netlify-based
   `deploy.ps1` logic are no longer used but the info is kept here in case
   it's ever worth switching back.
+
+## Testing without the shared database
+
+Add `?local` to the URL (e.g. `http://localhost:5173/?local`) to run on this
+browser's storage only. Every action, the activity feed and edit history
+work the same way, and nothing touches live data.
 
 ## Supabase
 
@@ -107,9 +121,14 @@ create policy "Anyone can add stations" on public.stations for insert with check
 create policy "Anyone can update stations" on public.stations for update using (true);
 ```
 
-No login yet — anyone can add/edit, by design (matches the original
-"no accounts, nickname only" decision). Tighten these policies whenever
-accounts/moderation get added.
+No login yet — anyone can add and edit, by design (the original "no
+accounts, nickname only" decision). Since `migration_3.sql`, nobody can
+update rows directly: refill, confirm, report missing, adopt, edit and
+restore are server functions (`refill_station`, `confirm_station`,
+`report_station_missing`, `adopt_station`, `unadopt_station`,
+`edit_station`, `revert_station`, `resolve_animal_report`) that only touch
+the columns their action needs. Edits keep the previous version in
+`station_revisions`, and anyone can restore one, so vandalism is undoable.
 
 **`migration.sql` adds, on top of the above:** `needs` / `adopted_by` /
 `adopted_at` columns on `stations`; a `station_events` table (the activity
@@ -123,15 +142,26 @@ same design tradeoff.
 
 ## Design system (in `style.css` `:root`)
 
-- Primary green `#69B53E` (hover `#5AA034`) — reserved for CTAs and
-  active states only, not decorative use
-- Dark `#1F2A2E` — utility icons, data accents
-- Background `#F7F9F6`, cards `#FFFFFF`, border `#E5E9E4`
-- 5-tier station health colors: Healthy `#34C759` ≥85%, Good `#8BC34A`
-  ≥65%, Warning `#FFC107` ≥45%, Low `#FF8A00` ≥20%, Critical `#E53935`
-  below that. Inactive/flagged stations use `#8B8B8B`.
-- Cards `20px` radius, buttons/inputs `14px`, search bar & chips fully
-  pill-shaped (`999px`)
+Redesigned 2026-12-22 (an "unslop" pass: no emoji as icons, no gradients
+or glows, no glass blur).
+
+- Direction: neighborly, practical, a little warm. Quiet warm-grey chrome
+  over a calm map; the color lives in the stations.
+- Signature: the **bowl-level ring**. Each station marker is a ring that
+  fills with its health, like the level in a bowl. The same ring is on
+  clusters (share of healthy stations inside), the station sheet, the
+  urgent list and the onboarding legend. Use it nowhere else.
+- Neutrals: light `#f7f6f3` / `#ffffff` / `#f1efeb`, dark `#151513` /
+  `#1c1b19` / `#262522`; three text roles (`--ink`, `--ink-2`, `--ink-3`).
+- Accent: brand green, darkened to `#3d7f22` so white text passes 4.5:1
+  (dark theme: `#7ccf57` with dark text). Only for the main action.
+- Health: three tiers everywhere — good ≥65%, warn ≥30%, bad below
+  (`--h-good`, `--h-warn`, `--h-bad`), Okabe-Ito blue/orange in color blind
+  mode. Health color is never used for text.
+- Icons: lucide line icons (plus a drawn bowl), 1.5 stroke, in `ICON_PATHS`
+  in `app.js`.
+- Radius: controls 8–10px, floating chrome 12px, sheets 16px.
+- Motion: one curve, `cubic-bezier(.22,1,.36,1)`; nothing loops.
 
 ## Features
 
@@ -168,6 +198,11 @@ to keep its health up), the app also has:
 
 ## Known open items
 
+0. **The Supabase project was unreachable on 2026-12-22** (its address
+   no longer resolves — free projects get paused after a week without
+   traffic). Restore it from the Supabase dashboard, then run
+   `migration_3.sql`. Until then the live site shows "Can't reach the
+   shared map right now".
 1. **Onboarding-screen caching (originally seen on Netlify).** The
    onboarding card (logo + "Welcome to ScoutPaw" + description) is meant
    to show once per browser (tracked via a `hasOnboarded` flag in
@@ -178,21 +213,13 @@ to keep its health up), the app also has:
    the move to GitHub Pages (git push, not drag-and-drop) that specific
    failure mode shouldn't be possible anymore, but it hasn't been
    re-confirmed against the new URL.
-2. **No way to re-open onboarding once dismissed.** Planned fix: a small
-   "About ScoutPaw" link/button in the Community Stats sheet that clears
-   `hasOnboarded` and re-shows the card.
-3. **No moderation/edit history.** Anyone can edit anything; abuse is only
-   handled via the 5-report auto-flag on "report missing". Same tradeoff
-   now also applies to `animal_reports` and `station_events`.
-4. **`missingReporters` array writes** aren't fully race-safe under heavy
-   concurrent load (two people reporting the same station at literally the
-   same instant could clobber each other) — low-stakes at current scale,
-   but a Postgres function using `array_append` server-side would close
-   this properly.
-5. **Adoption is single-claim, no accounts.** `adopted_by` is a free-text
-   nickname column, same as `created_by` — a second person can currently
-   overwrite someone else's adoption. Fine at current scale, would need
-   real accounts to lock down properly.
+2. ~~No way to re-open onboarding~~ — fixed ("About ScoutPaw" in stats).
+3. ~~No edit history~~ — fixed by `migration_3.sql` (history + restore).
+   Still no rate limiting: someone determined can spam new stations or
+   events. Needs accounts or an edge function with rate limits.
+4. ~~Race on `missingReporters`~~ — fixed, server-side `array_append`.
+5. ~~Adoption can be overwritten~~ — fixed, tied to the adopter's device.
+   Clearing browser data loses that device id (and the adoption with it).
 6. **Report photos are single-image**, unlike the two-photo station form
    (matches the simpler `animal_reports.photo` single-column schema).
 

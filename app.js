@@ -16,25 +16,29 @@
     });
   }
   var fatalShown = false;
+  // Only errors during startup take over the screen. Once the map is up, a
+  // failed sound, popup or background fetch must not replace the whole app.
+  var booted = false;
   function fatalError(msg) {
     var loading = document.getElementById('loading');
     if (!loading) return;
     fatalShown = true;
     loading.classList.remove('hidden');
     loading.innerHTML =
-      '<div class="paw">\u26A0\uFE0F</div>' +
-      '<p style="max-width:280px;text-align:center;padding:0 20px;line-height:1.5;font-family:var(--font-body);font-size:14px;color:var(--ink-soft);">' + escapeHtmlSafe(msg) + '</p>' +
-      '<button id="fatalRetry" style="margin-top:4px;background:var(--brand);color:var(--brand-ink);border:none;border-radius:999px;padding:10px 18px;font-family:var(--font-display);font-weight:600;font-size:14px;cursor:pointer;">Reload</button>';
+      '<p>' + escapeHtmlSafe(msg) + '</p>' +
+      '<button id="fatalRetry" class="fatal-retry">Reload</button>';
     var btn = document.getElementById('fatalRetry');
     if (btn) btn.addEventListener('click', function () { location.reload(); });
   }
   window.addEventListener('error', function (e) {
+    if (booted) { console.warn('ScoutPaw error', e && e.message); return; }
     if (fatalShown) return;
     var detail = (e && e.message) ? e.message : 'Unknown error';
     if (e && e.filename) detail += ' (' + String(e.filename).split('/').pop() + ':' + e.lineno + ')';
     fatalError('ScoutPaw hit a problem: ' + detail);
   });
   window.addEventListener('unhandledrejection', function (e) {
+    if (booted) { console.warn('ScoutPaw rejection', e && e.reason); return; }
     if (fatalShown) return;
     var reason = (e && e.reason) ? (e.reason.message || String(e.reason)) : 'Unknown error';
     fatalError('ScoutPaw hit a problem: ' + reason);
@@ -62,7 +66,13 @@
      ============================================================ */
   var SUPABASE_URL = 'https://cmjfopeuwrzgsffbmenj.supabase.co';
   var SUPABASE_ANON_KEY = 'sb_publishable_JICI2m2P6nc1A1Hs-HDiZA_7JUDsqtW';
-  var supabaseReady = SUPABASE_URL.indexOf('YOUR_SUPABASE') === -1 && SUPABASE_ANON_KEY.indexOf('YOUR_SUPABASE') === -1;
+  // ?local in the URL runs on this browser's storage instead of the shared
+  // database -- for testing without touching live data (or while it's down).
+  var forceLocal = /[?&]local\b/.test(location.search);
+  var supabaseReady = !forceLocal && SUPABASE_URL.indexOf('YOUR_SUPABASE') === -1 && SUPABASE_ANON_KEY.indexOf('YOUR_SUPABASE') === -1;
+  // Explicit columns: the public may not read every column (see migration_3.sql).
+  var STATION_COLS = 'id,lat,lng,name,description,type,animals,photos,created_by,created_at,food_last_refill,water_last_refill,food_refill_count,water_refill_count,exists_confirmations,missing_reporters,needs,adopted_by,adopted_at';
+  var REPORT_COLS = 'id,lat,lng,description,photo,status,created_at';
 
   var STATIONS_KEY = 'scoutpaw:stations:v1';
   var PREFS_KEY = 'scoutpaw:prefs:v1';
@@ -70,34 +80,53 @@
   var DEFAULT_CENTER_LATLNG = [44.05, 20.9]; // Serbia -- Leaflet uses [lat, lng]
   var DEFAULT_ZOOM = 7.2;
 
-  var ICON = {
-    water: '\uD83D\uDCA7', food: '\uD83E\uDD63', both: '\uD83E\uDD63\uD83D\uDCA7',
-    cats: '\uD83D\uDC31', dogs: '\uD83D\uDC15', birds: '\uD83D\uDC26', other: '\uD83D\uDC3E'
+  /* One line-icon set (lucide paths, plus a drawn bowl), 1.5 stroke, sized by CSS. */
+  var ICON_PATHS = {
+    water: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
+    food: '<path d="M3 11h18a9 7 0 0 1-18 0Z"/><path d="M8.5 7.5c.6-1.2 1.9-1.2 2.5 0s1.9 1.2 2.5 0"/>',
+    cats: '<path d="M12 5c.67 0 1.35.09 2 .26 1.78-2 5.03-2.84 6.42-2.26 1.4.58-.42 7-.42 7 .57 1.07 1 2.24 1 3.44C21 17.9 16.97 21 12 21s-9-3-9-7.56c0-1.25.5-2.4 1-3.44 0 0-1.89-6.42-.5-7 1.39-.58 4.72.23 6.5 2.23A9.04 9.04 0 0 1 12 5Z"/><path d="M8 14v.5"/><path d="M16 14v.5"/><path d="M11.25 16.25h1.5L12 17l-.75-.75Z"/>',
+    dogs: '<path d="M10 5.172C10 3.782 8.423 2.679 6.5 3c-2.823.47-4.113 6.006-4 7 .08.703 1.725 1.722 3.656 1 1.261-.472 1.96-1.45 2.344-2.5"/><path d="M14.267 5.172c0-1.39 1.577-2.493 3.5-2.172 2.823.47 4.113 6.006 4 7-.08.703-1.725 1.722-3.656 1-1.261-.472-1.855-1.45-2.239-2.5"/><path d="M8 14v.5"/><path d="M16 14v.5"/><path d="M11.25 16.25h1.5L12 17l-.75-.75Z"/><path d="M4.42 11.247A13.152 13.152 0 0 0 4 14.556C4 18.728 7.582 21 12 21s8-2.272 8-6.444c0-1.061-.162-2.2-.493-3.309m-9.243-6.082A8.801 8.801 0 0 1 12 5c.78 0 1.5.108 2.161.306"/>',
+    birds: '<path d="M16 7h.01"/><path d="M3.4 18H12a8 8 0 0 0 8-8V7a4 4 0 0 0-7.28-2.3L2 20"/><path d="m20 7 2 .5-2 .5"/><path d="M10 18v3"/><path d="M14 17.75V21"/><path d="M7 18a6 6 0 0 0 3.84-10.61"/>',
+    other: '<circle cx="11" cy="4" r="2"/><circle cx="18" cy="8" r="2"/><circle cx="20" cy="16" r="2"/><path d="M9 10a5 5 0 0 1 5 5v3.5a3.5 3.5 0 0 1-6.84 1.045Q6.52 17.48 4.46 16.84A3.5 3.5 0 0 1 5.5 10Z"/>',
+    pin: '<path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    check: '<path d="M20 6 9 17l-5-5"/>',
+    flag: '<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><path d="M4 22v-7"/>',
+    heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+    nav: '<polygon points="3 11 22 2 13 21 11 13 3 11"/>',
+    cross: '<path d="M11 2a2 2 0 0 0-2 2v5H4a2 2 0 0 0-2 2v2c0 1.1.9 2 2 2h5v5c0 1.1.9 2 2 2h2a2 2 0 0 0 2-2v-5h5a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2h-5V4a2 2 0 0 0-2-2h-2z"/>',
+    camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/>',
+    undo: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>',
+    pencil: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>',
+    home: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    bed: '<path d="M2 4v16"/><path d="M2 8h18a2 2 0 0 1 2 2v10"/><path d="M2 17h20"/><path d="M6 8v9"/>',
+    user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>'
   };
+  function icon(name, cls) {
+    return '<svg class="ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 24 24" aria-hidden="true">' + (ICON_PATHS[name] || '') + '</svg>';
+  }
   var REASON_KEYS = ['empty', 'broken', 'removed', 'unsafe', 'other'];
   var NEED_DEFS = [
-    { k: 'bowl', icon: '\uD83C\uDF7D\uFE0F', labelKey: 'needBowl' },
-    { k: 'shelter', icon: '\uD83C\uDFE0', labelKey: 'needShelter' },
-    { k: 'blanket', icon: '\uD83E\uDDF6', labelKey: 'needBlanket' },
-    { k: 'volunteer', icon: '\uD83D\uDE4B', labelKey: 'needVolunteer' }
+    { k: 'bowl', icon: 'food', labelKey: 'needBowl' },
+    { k: 'shelter', icon: 'home', labelKey: 'needShelter' },
+    { k: 'blanket', icon: 'bed', labelKey: 'needBlanket' },
+    { k: 'volunteer', icon: 'user', labelKey: 'needVolunteer' }
   ];
 
   /* ---------------- I18N ---------------- */
   var I18N = {
     en: {
-      appTagline: 'Water & food stations for street animals',
-      onboardTitle: 'Welcome to ScoutPaw',
-      onboardDesc: 'Find and help maintain water and food stations for street animals, together with your community.',
-      onboardFeat1: 'Find stations near you',
-      onboardFeat2: 'Keep them stocked',
-      onboardFeat3: 'Built by neighbors',
-      onboardCta: 'Get started',
-      searchPlaceholder: 'Search an address or place',
+      appTagline: "Water and food stations for street animals",
+      onboardTitle: "Keep the bowls full for street animals near you",
+      onboardDesc: "Neighbors put out water and food for stray cats and dogs. This map shows where, and how recently someone refilled them.",
+      onboardCta: "Open the map",
+      searchPlaceholder: "Search an address",
       locateMe: 'My location',
       soundToggle: 'Toggle sound',
       addStation: 'Add station',
-      locating: 'Finding address\u2026',
-      tapMapHint: 'Tip: tap anywhere on the map to drop a pin',
+      locating: "Finding the address",
+      tapMapHint: "Drag the pin to adjust it, or press and hold anywhere on the map",
       formTitleAdd: 'New station',
       formTitleEdit: 'Edit station',
       fieldName: 'Name (optional)',
@@ -110,7 +139,7 @@
       animalCats: 'Cats', animalDogs: 'Dogs', animalBirds: 'Birds', animalOther: 'Other',
       fieldPhotos: 'Photos (optional, up to 2)',
       fieldNickname: 'Your nickname (optional)',
-      nicknamePh: 'e.g. Ana \u2014 or leave blank',
+      nicknamePh: "e.g. Ana",
       location: 'Location',
       submit: 'Save station',
       saveChanges: 'Save changes',
@@ -118,46 +147,46 @@
       addedFood: 'Added food', addedWater: 'Added water',
       stillHere: 'Still here', reportMissing: 'Report missing',
       foodHealth: 'Food', waterHealth: 'Water',
-      lastRefill: 'Last refill', never: 'never', today: 'today, fully stocked',
+      lastRefill: 'Last refill', never: 'never', today: "today",
       daysAgo: '{n}d ago',
       addedBy: 'Added by', aNeighbor: 'a neighbor',
       filtersLabel: 'Filters',
       filterNeedsRefill: 'Needs refill', filterNearMe: 'Near me', filterFlagged: 'Show flagged',
       statsStations: 'stations', statsHealthy: 'healthy',
       statsRefillsWeek: 'refills this week', statsVolunteers: 'volunteers',
-      emptyTitle: 'No stations have been added in this area yet',
-      emptyBody: 'Be the first to help local animals.',
-      flaggedNotice: 'Several neighbors reported this station may no longer exist. Tap "Still here" if you can confirm it.',
-      toastStationAdded: 'Station added. Thank you! \uD83D\uDC3E',
+      emptyTitle: "No stations in this area yet",
+      emptyBody: "Know a bowl nearby? Add it",
+      flaggedNotice: "Several neighbors reported this station may be gone. If you can see it, tap Still here.",
+      toastStationAdded: "Station added",
       toastRefill: 'Marked as refilled',
-      toastStill: 'Thanks for checking!',
-      toastReported: 'Reported \u2014 thanks for keeping the map accurate.',
+      toastStill: "Thanks for checking",
+      toastReported: "Reported. Thanks for keeping the map accurate",
       toastSaved: 'Changes saved',
-      errorSaving: "Couldn't save. Check your connection and try again.",
-      errorLoading: "Couldn't load stations.",
+      errorSaving: "Couldn’t save. Check your connection and try again",
+      errorLoading: "Couldn’t load stations",
       retry: 'Retry',
-      geoDenied: 'Location access was denied.',
+      geoDenied: "Location access is off for this site",
       searchNoResults: 'No results',
-      loading: 'Loading ScoutPaw\u2026',
-      loadingSlow: 'This is taking longer than usual\u2026',
+      loading: "Loading the map",
+      loadingSlow: "This is taking longer than usual",
       selectTypeError: 'Choose water, food, or both',
       communityStats: 'Community stats',
       statsHealthyPct: 'of stations are healthy',
       statsTotalLine: '{n} stations on the map',
       statsRefillLine: '{n} refills logged this week',
       statsVolunteerLine: '{n} people have pitched in',
-      simplifiedNote: 'Numbers reflect this shared map\u2019s current data.',
-      loadingShort: 'Loading\u2026',
+      simplifiedNote: "Counted from the stations on this shared map right now.",
+      loadingShort: "Loading",
       fieldNeeds: 'What would help (optional)',
       needBowl: 'Bowl', needShelter: 'Shelter', needBlanket: 'Bedding', needVolunteer: 'Regular helper',
       photoAdd: 'Add photo', photoTooBig: 'Photo is too large (max 5MB)',
       photoUploadError: 'Could not upload one of the photos',
-      photoHint: 'Photos are resized automatically before upload.',
+      photoHint: "Photos are made smaller before upload.",
       filterHasNeeds: 'Could use help', filterMine: 'My stations', filterReports: 'Animal reports',
       adoptStation: 'Adopt this station', unadoptStation: 'Stop adopting',
       adoptedBy: 'Adopted by {name}', adoptedByYou: 'You adopted this station',
-      toastAdopted: 'You adopted this station \ud83e\udd1d', toastUnadopted: 'Adoption removed',
-      toastAdoptReminder: '{n} of your adopted stations need attention: {names}',
+      toastAdopted: "You adopted this station", toastUnadopted: 'Adoption removed',
+      toastAdoptReminder: "{n} of your adopted stations need a refill: {names}",
       activityTitle: 'Activity', activityEmpty: 'No activity yet',
       eventCreated: '{actor} added this station',
       eventFoodRefill: '{actor} added food',
@@ -166,24 +195,24 @@
       eventReportedMissing: '{actor} reported it missing',
       eventAdopted: '{actor} adopted this station',
       eventUnadopted: '{actor} stopped adopting',
-      urgentTitle: 'Needs help most', urgentEmpty: 'Nothing urgent right now \ud83c\udf89',
+      urgentTitle: 'Needs help most', urgentEmpty: "Every station was refilled recently",
       reportAnimal: 'Report injured/sick animal',
       reportFieldDesc: 'What did you see?',
       reportDescPh: 'e.g. Limping cat near the market, looked hurt',
       reportFieldContact: 'Your contact (optional)',
-      reportContactPh: 'Phone or nickname, in case someone needs details',
+      reportContactPh: "Phone or nickname. Only the map admins can see it",
       reportSubmit: 'Submit report',
-      toastReportSubmitted: 'Report submitted \u2014 thank you for looking out \ud83d\udc3e',
+      toastReportSubmitted: "Report sent. Thank you for looking out",
       reportRescueNote: 'If this is urgent, please also contact your local shelter or animal control directly.',
       markResolved: 'Mark resolved', toastReportResolved: 'Marked as resolved',
       reportNoDesc: 'No description provided',
       exportData: 'Export data (CSV)', exportedToast: 'CSV downloaded',
-      weatherFreezing: 'Freezing tonight \u2014 water may ice over. Check nearby stations if you can. \ud83e\udd76',
-      weatherHeat: 'Heatwave today \u2014 stations may run dry faster. \ud83e\udd75',
+      weatherFreezing: "Freezing tonight. Water may ice over, so check nearby stations if you can",
+      weatherHeat: "Heatwave today. Stations may run dry faster",
       settingsTitle: 'Settings',
-      settingsNicknameHint: 'Shown next to anything you add or update. Change it anytime.',
+      settingsNicknameHint: "Shown next to anything you add or update.",
       settingsTheme: 'Appearance', settingsThemeLight: 'Light', settingsThemeDark: 'Dark',
-      settingsColorblind: 'Color blind mode', settingsColorblindHint: 'Uses a blue/orange palette for station health instead of red/green.',
+      settingsColorblind: 'Color blind mode', settingsColorblindHint: "Uses blue and orange for station health instead of green and red.",
       settingsOff: 'Off', settingsOn: 'On',
       settingsSound: 'Sound', settingsLanguage: 'Language',
       toastNicknameSaved: 'Nickname saved',
@@ -196,7 +225,7 @@
       tipNeedsRefill: 'Stations below 65% health',
       tipHasNeeds: 'Stations with an unmet supply need',
       tipNearMe: 'Stations within 5km of you',
-      tipMine: 'Stations you’ve added or helped maintain',
+      tipMine: "Stations you added or helped with",
       tipShowFlagged: 'Include stations reported as possibly missing',
       tipShowReports: 'Show injured/sick animal sightings',
       tipSound: 'Turn confirmation sounds on or off',
@@ -207,10 +236,10 @@
       tipAdd: 'Drop a pin to add a new station',
       statusFresh: 'Fresh', statusGood: 'Good', statusAttention: 'Needs attention',
       statusNeedsRefill: 'Needs refill', statusEmpty: 'Empty',
-      credibilityConfirmations: 'Confirmed by {n} neighbors',
-      credibilityConfirmationsZero: 'Not yet confirmed by anyone',
-      reliabilityVerified: 'Verified', reliabilityUnverified: 'Unverified', reliabilityFlagged: 'Flagged',
-      reportReasonPrompt: 'What’s wrong?',
+      credibilityConfirmations: "Seen by {n} neighbors",
+      credibilityConfirmationsZero: "No one has confirmed it yet",
+      reliabilityVerified: "Confirmed", reliabilityUnverified: "Not confirmed yet", reliabilityFlagged: "Reported missing",
+      reportReasonPrompt: "What’s wrong with it?",
       reasonEmpty: 'Empty', reasonBroken: 'Broken', reasonRemoved: 'Removed', reasonUnsafe: 'Unsafe', reasonOther: 'Other',
       reportReasonCancel: 'Cancel',
       photoViewAria: 'View photo larger',
@@ -218,31 +247,48 @@
       filterTypeBoth: 'Both', tipTypeBoth: 'Only stations with both water and food',
       filterRecentlyAdded: 'Recently added', tipRecentlyAdded: 'Stations added in the last 7 days',
       clearFilters: 'Clear filters', tipClearFilters: 'Reset all filters',
-      legendTitle: 'What the colors mean',
-      legendHealthy: 'Fresh — recently refilled',
-      legendAttention: 'Needs attention soon',
-      legendRefill: 'Needs a refill',
-      legendFlagged: 'Reported as possibly missing',
-      legendVerify: 'Tap "Still here" to confirm a station, or refill it to keep it healthy — anyone can help, no account needed.',
+      legendTitle: "The ring shows how full a station is",
+      legendHealthy: "Refilled recently",
+      legendAttention: "Running low",
+      legendRefill: "Needs a refill",
+      legendFlagged: "Reported as possibly gone",
+      legendVerify: "Passing by one? Refill it or tap Still here. No account needed.",
       aboutScoutPaw: 'About ScoutPaw',
-      impactTitle: 'Our impact',
-      impactStations: 'Stations', impactMembers: 'Community members',
-      impactRefills: 'Refills completed', impactCountries: 'Countries supported'
+      impactTitle: "So far",
+      impactStations: 'Stations', impactMembers: "Contributors",
+      impactRefills: "Refills logged",
+      backendDown: "Can’t reach the shared map right now",
+      popupAddHere: "Add a station here",
+      popupReportHere: "Report an injured animal",
+      stationFallback: "Station",
+      lastRefillWhen: "Last refill {when}",
+      revisionsTitle: "Edit history",
+      revisionsEmpty: "No edits yet",
+      revisionBefore: "Before {actor}’s edit",
+      revisionRestore: "Restore",
+      toastRestored: "Earlier version restored",
+      eventEdited: "{actor} edited the details",
+      eventReverted: "{actor} restored an earlier version",
+      adoptTaken: "Someone else has adopted this station",
+      statsHealthTitle: "Station health right now",
+      statsGood: "Refilled recently",
+      statsWarn: "Running low",
+      statsBad: "Needs a refill",
+      statsPillStations: "stations",
+      statsPillHealthy: "healthy",
+      localModeNote: "Local test mode: data stays in this browser"
     },
     sr: {
-      appTagline: 'Stanice sa vodom i hranom za \u017eivotinje',
-      onboardTitle: 'Dobrodo\u0161li u ScoutPaw',
-      onboardDesc: 'Prona\u0111i i pomozi u odr\u017eavanju stanica sa vodom i hranom za \u017eivotinje, zajedno sa svojom zajednicom.',
-      onboardFeat1: 'Prona\u0111i stanice u blizini',
-      onboardFeat2: 'Odr\u017eavaj ih punim',
-      onboardFeat3: 'Grade je kom\u0161ije',
-      onboardCta: 'Po\u010dni',
-      searchPlaceholder: 'Pretra\u017ei adresu ili mesto',
+      appTagline: "Stanice sa vodom i hranom za ulične životinje",
+      onboardTitle: "Neka posude za ulične životinje oko tebe budu pune",
+      onboardDesc: "Komšije ostavljaju vodu i hranu za ulične mačke i pse. Mapa pokazuje gde, i kad ih je neko poslednji put dopunio.",
+      onboardCta: "Otvori mapu",
+      searchPlaceholder: "Pretraži adresu",
       locateMe: 'Moja lokacija',
       soundToggle: 'Uklju\u010di/isklju\u010di zvuk',
       addStation: 'Dodaj stanicu',
-      locating: 'Pronala\u017eenje adrese\u2026',
-      tapMapHint: 'Savet: dodirni bilo gde na mapi da postavi\u0161 pin',
+      locating: "Tražim adresu",
+      tapMapHint: "Prevuci pin da ga pomeriš, ili pritisni i drži bilo gde na mapi",
       formTitleAdd: 'Nova stanica',
       formTitleEdit: 'Izmeni stanicu',
       fieldName: 'Naziv (opciono)',
@@ -255,7 +301,7 @@
       animalCats: 'Ma\u010dke', animalDogs: 'Psi', animalBirds: 'Ptice', animalOther: 'Ostalo',
       fieldPhotos: 'Fotografije (opciono, do 2)',
       fieldNickname: 'Tvoj nadimak (opciono)',
-      nicknamePh: 'npr. Ana \u2014 ili ostavi prazno',
+      nicknamePh: "npr. Ana",
       location: 'Lokacija',
       submit: 'Sa\u010duvaj stanicu',
       saveChanges: 'Sa\u010duvaj izmene',
@@ -263,46 +309,46 @@
       addedFood: 'Dodata hrana', addedWater: 'Dodata voda',
       stillHere: 'Jo\u0161 uvek postoji', reportMissing: 'Prijavi da ne postoji',
       foodHealth: 'Hrana', waterHealth: 'Voda',
-      lastRefill: 'Poslednje punjenje', never: 'nikad', today: 'danas, puno',
+      lastRefill: 'Poslednje punjenje', never: 'nikad', today: "danas",
       daysAgo: 'pre {n}d',
       addedBy: 'Dodao/la', aNeighbor: 'kom\u0161ija/kom\u0161inica',
       filtersLabel: 'Filteri',
       filterNeedsRefill: 'Treba napuniti', filterNearMe: 'U blizini', filterFlagged: 'Prika\u017ei prijavljene',
       statsStations: 'stanica', statsHealthy: 'zdravih',
       statsRefillsWeek: 'punjenja ove nedelje', statsVolunteers: 'volontera',
-      emptyTitle: 'U ovoj oblasti jo\u0161 nema stanica',
-      emptyBody: 'Budi prvi/a koji/a pomo\u017ee lokalnim \u017eivotinjama.',
-      flaggedNotice: 'Vi\u0161e kom\u0161ija je prijavilo da ova stanica mo\u017eda vi\u0161e ne postoji. Ako je i dalje tu, potvrdi dugmetom "Jo\u0161 uvek postoji".',
-      toastStationAdded: 'Stanica je dodata. Hvala! \uD83D\uDC3E',
+      emptyTitle: "U ovoj oblasti još nema stanica",
+      emptyBody: "Znaš za posudu u blizini? Dodaj je",
+      flaggedNotice: "Više komšija je prijavilo da ova stanica možda više ne postoji. Ako je vidiš, dodirni Još uvek postoji.",
+      toastStationAdded: "Stanica je dodata",
       toastRefill: 'Ozna\u010deno kao dopunjeno',
-      toastStill: 'Hvala na proveri!',
-      toastReported: 'Prijavljeno \u2014 hvala \u0161to \u010duva\u0161 ta\u010dnost mape.',
+      toastStill: "Hvala na proveri",
+      toastReported: "Prijavljeno. Hvala što čuvaš tačnost mape",
       toastSaved: 'Izmene su sa\u010duvane',
-      errorSaving: '\u010cuvanje nije uspelo. Proveri konekciju i poku\u0161aj ponovo.',
-      errorLoading: 'U\u010ditavanje stanica nije uspelo.',
+      errorSaving: "Čuvanje nije uspelo. Proveri konekciju i pokušaj ponovo",
+      errorLoading: "Učitavanje stanica nije uspelo",
       retry: 'Poku\u0161aj ponovo',
-      geoDenied: 'Pristup lokaciji je odbijen.',
+      geoDenied: "Pristup lokaciji je isključen za ovaj sajt",
       searchNoResults: 'Nema rezultata',
-      loading: 'U\u010ditavanje ScoutPaw-a\u2026',
-      loadingSlow: 'Ovo traje du\u017ee nego obi\u010dno\u2026',
+      loading: "Učitavam mapu",
+      loadingSlow: "Ovo traje duže nego obično",
       selectTypeError: 'Izaberi vodu, hranu ili oboje',
       communityStats: 'Statistika zajednice',
       statsHealthyPct: 'stanica je zdravo',
       statsTotalLine: '{n} stanica na mapi',
       statsRefillLine: '{n} punjenja zabele\u017eeno ove nedelje',
       statsVolunteerLine: '{n} ljudi je pomoglo',
-      simplifiedNote: 'Brojevi odra\u017eavaju trenutne podatke ove zajedni\u010dke mape.',
-      loadingShort: 'U\u010ditavanje\u2026',
+      simplifiedNote: "Izračunato iz stanica koje su trenutno na mapi.",
+      loadingShort: "Učitavanje",
       fieldNeeds: '\u0160ta bi pomoglo (opciono)',
       needBowl: 'Posuda', needShelter: 'Zaklon', needBlanket: 'Prostirka', needVolunteer: 'Redovni volonter',
       photoAdd: 'Dodaj fotografiju', photoTooBig: 'Fotografija je prevelika (maks 5MB)',
       photoUploadError: 'Nije uspelo otpremanje jedne fotografije',
-      photoHint: 'Fotografije se automatski smanjuju pre otpremanja.',
+      photoHint: "Fotografije se smanjuju pre otpremanja.",
       filterHasNeeds: 'Treba pomo\u0107', filterMine: 'Moje stanice', filterReports: 'Prijave \u017eivotinja',
       adoptStation: 'Usvoji ovu stanicu', unadoptStation: 'Prestani da usvaja\u0161',
       adoptedBy: 'Usvojio/la {name}', adoptedByYou: 'Ti si usvojio/la ovu stanicu',
-      toastAdopted: 'Usvojio/la si ovu stanicu \ud83e\udd1d', toastUnadopted: 'Usvajanje uklonjeno',
-      toastAdoptReminder: '{n} tvojih usvojenih stanica treba pa\u017enju: {names}',
+      toastAdopted: "Usvojio/la si ovu stanicu", toastUnadopted: 'Usvajanje uklonjeno',
+      toastAdoptReminder: "{n} tvojih usvojenih stanica treba dopuniti: {names}",
       activityTitle: 'Aktivnost', activityEmpty: 'Jo\u0161 nema aktivnosti',
       eventCreated: '{actor} je dodao/la ovu stanicu',
       eventFoodRefill: '{actor} je dodao/la hranu',
@@ -311,24 +357,24 @@
       eventReportedMissing: '{actor} je prijavio/la da ne postoji',
       eventAdopted: '{actor} je usvojio/la ovu stanicu',
       eventUnadopted: '{actor} je prestao/la da usvaja',
-      urgentTitle: 'Kojima najvi\u0161e treba pomo\u0107', urgentEmpty: 'Trenutno nema hitnih slu\u010dajeva \ud83c\udf89',
+      urgentTitle: 'Kojima najvi\u0161e treba pomo\u0107', urgentEmpty: "Sve stanice su nedavno dopunjene",
       reportAnimal: 'Prijavi povre\u0111enu/bolesnu \u017eivotinju',
       reportFieldDesc: '\u0160ta si video/la?',
       reportDescPh: 'npr. Ma\u010dka \u0161epa kod pijace, izgleda povre\u0111eno',
       reportFieldContact: 'Tvoj kontakt (opciono)',
-      reportContactPh: 'Telefon ili nadimak, za svaki slu\u010daj',
+      reportContactPh: "Telefon ili nadimak. Vide ga samo administratori mape",
       reportSubmit: 'Po\u0161alji prijavu',
-      toastReportSubmitted: 'Prijava poslata \u2014 hvala \u0161to pazi\u0161 \ud83d\udc3e',
+      toastReportSubmitted: "Prijava poslata. Hvala što paziš",
       reportRescueNote: 'Ako je hitno, kontaktiraj i lokalno skloni\u0161te ili slu\u017ebu za \u017eivotinje.',
       markResolved: 'Ozna\u010di kao re\u0161eno', toastReportResolved: 'Ozna\u010deno kao re\u0161eno',
       reportNoDesc: 'Nema opisa',
       exportData: 'Izvezi podatke (CSV)', exportedToast: 'CSV preuzet',
-      weatherFreezing: 'Ve\u010deras mraz \u2014 voda mo\u017ee da se zaledi. Proveri obli\u017enje stanice ako mo\u017ee\u0161. \ud83e\udd76',
-      weatherHeat: 'Danas vru\u0107ina \u2014 stanice se br\u017ee prazne. \ud83e\udd75',
+      weatherFreezing: "Večeras mraz. Voda može da se zaledi, proveri obližnje stanice ako možeš",
+      weatherHeat: "Danas vrućina. Stanice se brže prazne",
       settingsTitle: 'Pode\u0161avanja',
-      settingsNicknameHint: 'Prikazuje se pored svega \u0161to doda\u0161 ili izmeni\u0161. Promeni ga kad god \u017eeli\u0161.',
+      settingsNicknameHint: "Prikazuje se pored svega što dodaš ili izmeniš.",
       settingsTheme: 'Izgled', settingsThemeLight: 'Svetli', settingsThemeDark: 'Tamni',
-      settingsColorblind: 'Re\u017eim za daltoniste', settingsColorblindHint: 'Koristi plavo/narand\u017eastu paletu za zdravlje stanice umesto crveno/zelene.',
+      settingsColorblind: 'Re\u017eim za daltoniste', settingsColorblindHint: "Koristi plavu i narandžastu za zdravlje stanice umesto zelene i crvene.",
       settingsOff: 'Isklju\u010deno', settingsOn: 'Uklju\u010deno',
       settingsSound: 'Zvuk', settingsLanguage: 'Jezik',
       toastNicknameSaved: 'Nadimak sa\u010duvan',
@@ -352,10 +398,10 @@
       tipAdd: 'Postavi pin da doda\u0161 novu stanicu',
       statusFresh: 'Sve\u017ee', statusGood: 'Dobro', statusAttention: 'Treba pa\u017enju',
       statusNeedsRefill: 'Treba dopuniti', statusEmpty: 'Prazno',
-      credibilityConfirmations: 'Potvrdilo {n} kom\u0161ija',
-      credibilityConfirmationsZero: 'Jo\u0161 niko nije potvrdio',
-      reliabilityVerified: 'Potvr\u0111eno', reliabilityUnverified: 'Nepotvr\u0111eno', reliabilityFlagged: 'Prijavljeno',
-      reportReasonPrompt: '\u0160ta nije u redu?',
+      credibilityConfirmations: "Videlo je {n} komšija",
+      credibilityConfirmationsZero: "Još niko nije potvrdio",
+      reliabilityVerified: "Potvrđeno", reliabilityUnverified: "Još nije potvrđeno", reliabilityFlagged: "Prijavljeno da ne postoji",
+      reportReasonPrompt: "Šta nije u redu?",
       reasonEmpty: 'Prazno', reasonBroken: 'Polomljeno', reasonRemoved: 'Uklonjeno', reasonUnsafe: 'Nebezbedno', reasonOther: 'Ostalo',
       reportReasonCancel: 'Otka\u017ei',
       photoViewAria: 'Prika\u017ei fotografiju uve\u0107ano',
@@ -363,16 +409,36 @@
       filterTypeBoth: 'Oboje', tipTypeBoth: 'Samo stanice sa vodom i hranom',
       filterRecentlyAdded: 'Nedavno dodato', tipRecentlyAdded: 'Stanice dodate u poslednjih 7 dana',
       clearFilters: 'Ukloni filtere', tipClearFilters: 'Resetuj sve filtere',
-      legendTitle: '\u0160ta boje zna\u010de',
-      legendHealthy: 'Sve\u017ee \u2014 nedavno dopunjeno',
-      legendAttention: 'Uskoro treba pa\u017enju',
-      legendRefill: 'Treba dopuniti',
-      legendFlagged: 'Prijavljeno kao mogu\u0107e nepostoje\u0107e',
-      legendVerify: 'Dodirni "Jo\u0161 uvek postoji" da potvrdi\u0161 stanicu, ili je dopuni da ostane zdrava \u2014 svako mo\u017ee pomo\u0107i, nije potreban nalog.',
+      legendTitle: "Prsten pokazuje koliko je stanica puna",
+      legendHealthy: "Nedavno dopunjeno",
+      legendAttention: "Pri kraju",
+      legendRefill: "Treba dopuniti",
+      legendFlagged: "Prijavljeno da možda ne postoji",
+      legendVerify: "Prolaziš pored jedne? Dopuni je ili dodirni Još uvek postoji. Nalog nije potreban.",
       aboutScoutPaw: 'O ScoutPaw-u',
-      impactTitle: 'Na\u0161 uticaj',
-      impactStations: 'Stanica', impactMembers: '\u010clanova zajednice',
-      impactRefills: 'Dopunjavanja', impactCountries: 'Podr\u017eanih zemalja'
+      impactTitle: "Do sada",
+      impactStations: 'Stanica', impactMembers: "Doprinosioci",
+      impactRefills: "Zabeleženih dopuna",
+      backendDown: "Zajednička mapa trenutno nije dostupna",
+      popupAddHere: "Dodaj stanicu ovde",
+      popupReportHere: "Prijavi povređenu životinju",
+      stationFallback: "Stanica",
+      lastRefillWhen: "Poslednja dopuna {when}",
+      revisionsTitle: "Istorija izmena",
+      revisionsEmpty: "Još nema izmena",
+      revisionBefore: "Pre izmene korisnika {actor}",
+      revisionRestore: "Vrati",
+      toastRestored: "Vraćena ranija verzija",
+      eventEdited: "{actor} je izmenio/la podatke",
+      eventReverted: "{actor} je vratio/la raniju verziju",
+      adoptTaken: "Neko drugi je već usvojio ovu stanicu",
+      statsHealthTitle: "Zdravlje stanica trenutno",
+      statsGood: "Nedavno dopunjeno",
+      statsWarn: "Pri kraju",
+      statsBad: "Treba dopuniti",
+      statsPillStations: "stanica",
+      statsPillHealthy: "zdravo",
+      localModeNote: "Lokalni test režim: podaci ostaju u ovom pregledaču"
     }
   };
 
@@ -390,6 +456,7 @@
     markers: [],
     reportMarkers: [],
     myStationIds: [],
+    myAdoptions: [],
     meMarker: null,
     tempMarker: null
   };
@@ -415,8 +482,7 @@
     animals: 'animals', photos: 'photos', createdBy: 'created_by',
     foodLastRefill: 'food_last_refill', waterLastRefill: 'water_last_refill',
     foodRefillCount: 'food_refill_count', waterRefillCount: 'water_refill_count',
-    existsConfirmations: 'exists_confirmations', missingReporters: 'missing_reporters',
-    needs: 'needs', adoptedBy: 'adopted_by', adoptedAt: 'adopted_at'
+    needs: 'needs'
   };
   function rowToStation(row) {
     return {
@@ -440,84 +506,162 @@
     Object.keys(payload).forEach(function (k) {
       if (!(k in FIELD_MAP)) return;
       var v = payload[k];
-      if ((k === 'foodLastRefill' || k === 'waterLastRefill' || k === 'adoptedAt') && typeof v === 'number') {
-        v = new Date(v).toISOString();
-      }
+      if ((k === 'foodLastRefill' || k === 'waterLastRefill') && typeof v === 'number') v = new Date(v).toISOString();
       row[FIELD_MAP[k]] = v;
     });
     return row;
   }
+  // The fields an edit may change, and that edit history stores.
+  function snapshotOf(s) {
+    return { name: s.name || '', description: s.description || '', type: s.type,
+      animals: (s.animals || []).slice(), needs: (s.needs || []).slice(), photos: (s.photos || []).slice() };
+  }
+
+  /* Data interface (both backends):
+       load() insert(payload) refill(id, 'food'|'water') confirm(id)
+       reportMissing(id, reason) adopt(id) unadopt(id) edit(id, fields)
+       revisions(id) revert(revisionId)
+     Every method that changes a station resolves to the updated station. */
+  function sbHeaders(extra) {
+    return Object.assign({ apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, extra || {});
+  }
+  async function sbFetch(path, opts) {
+    var res = await fetch(SUPABASE_URL + '/rest/v1/' + path, Object.assign({ headers: sbHeaders() }, opts || {}));
+    var text = await res.text();
+    if (!res.ok) {
+      var err = new Error('Supabase ' + res.status + ': ' + text);
+      err.status = res.status; err.body = text;
+      throw err;
+    }
+    return text ? JSON.parse(text) : null;
+  }
+  async function rpcStation(name, args) {
+    return rowToStation(await sbFetch('rpc/' + name, { method: 'POST', body: JSON.stringify(args) }));
+  }
 
   var SupabaseDB = {
     async load() {
-      var res = await fetch(SUPABASE_URL + '/rest/v1/stations?select=*&order=created_at.asc', {
-        headers: { apikey: SUPABASE_ANON_KEY }
-      });
-      if (!res.ok) throw new Error('Supabase load failed (' + res.status + '): ' + await res.text());
-      var rows = await res.json();
+      var rows = await sbFetch('stations?select=' + STATION_COLS + '&order=created_at.asc');
       return rows.map(rowToStation);
     },
     async insert(payload) {
-      var res = await fetch(SUPABASE_URL + '/rest/v1/stations', {
-        method: 'POST',
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          'Content-Type': 'application/json', Prefer: 'return=representation'
-        },
+      var rows = await sbFetch('stations?select=' + STATION_COLS, {
+        method: 'POST', headers: sbHeaders({ Prefer: 'return=representation' }),
         body: JSON.stringify(stationToRow(payload))
       });
-      if (!res.ok) throw new Error('Supabase insert failed (' + res.status + '): ' + await res.text());
-      var rows = await res.json();
       return rowToStation(rows[0]);
     },
-    async update(id, patch) {
-      var res = await fetch(SUPABASE_URL + '/rest/v1/stations?id=eq.' + encodeURIComponent(id), {
-        method: 'PATCH',
-        headers: {
-          apikey: SUPABASE_ANON_KEY,
-          'Content-Type': 'application/json', Prefer: 'return=representation'
-        },
-        body: JSON.stringify(stationToRow(patch))
-      });
-      if (!res.ok) throw new Error('Supabase update failed (' + res.status + '): ' + await res.text());
-      var rows = await res.json();
-      return rowToStation(rows[0]);
-    }
+    refill: function (id, kind) { return rpcStation('refill_station', { p_id: id, p_kind: kind, p_actor: state.nickname }); },
+    confirm: function (id) { return rpcStation('confirm_station', { p_id: id, p_actor: state.nickname }); },
+    reportMissing: function (id, reason) {
+      return rpcStation('report_station_missing', { p_id: id, p_device: state.deviceId, p_reason: reason || '', p_actor: state.nickname });
+    },
+    adopt: function (id) { return rpcStation('adopt_station', { p_id: id, p_device: state.deviceId, p_actor: state.nickname }); },
+    unadopt: function (id) { return rpcStation('unadopt_station', { p_id: id, p_device: state.deviceId, p_actor: state.nickname }); },
+    edit: function (id, f) {
+      return rpcStation('edit_station', { p_id: id, p_name: f.name, p_description: f.description, p_type: f.type,
+        p_animals: f.animals, p_needs: f.needs, p_photos: f.photos, p_actor: state.nickname });
+    },
+    async revisions(id) {
+      var rows = await sbFetch('station_revisions?select=id,snapshot,actor,created_at&station_id=eq.' + encodeURIComponent(id) + '&order=created_at.desc&limit=10');
+      return rows.map(function (r) { return { id: r.id, snapshot: r.snapshot || {}, actor: r.actor || '', createdAt: Date.parse(r.created_at) }; });
+    },
+    revert: function (revId) { return rpcStation('revert_station', { p_revision: revId, p_actor: state.nickname }); }
   };
 
+  /* Single-browser backend: ?local, or no Supabase configured. Mirrors the
+     server functions in migration_3.sql, including the event log and history. */
   function makeBlobDB(getFn, setFn) {
-    async function loadList() {
-      try {
-        var raw = await getFn(STATIONS_KEY);
-        return raw ? JSON.parse(raw) : [];
-      } catch (e) { return []; }
+    async function getJSON(key, fallback) {
+      try { var raw = await getFn(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; }
     }
-    async function saveList(list) {
-      await setFn(STATIONS_KEY, JSON.stringify(list));
+    function loadList() { return getJSON(STATIONS_KEY, []); }
+    function saveList(list) { return setFn(STATIONS_KEY, JSON.stringify(list)); }
+    async function mutate(id, fn) {
+      var list = await loadList();
+      var updated = null;
+      list = list.map(function (s) {
+        if (s.id !== id) return s;
+        updated = fn(Object.assign({}, s));
+        return updated;
+      });
+      if (!updated) throw new Error('station not found');
+      await saveList(list);
+      return updated;
+    }
+    async function addRevision(s) {
+      var key = 'scoutpaw:revisions:' + s.id;
+      var revs = await getJSON(key, []);
+      revs.unshift({ id: 'rv_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8), stationId: s.id,
+        snapshot: snapshotOf(s), actor: state.nickname, createdAt: Date.now() });
+      await setFn(key, JSON.stringify(revs.slice(0, 20)));
+    }
+    async function logged(id, type, detail, promise) {
+      var s = await promise;
+      await EventsDB.log(id, type, state.nickname, detail);
+      return s;
     }
     return {
-      async load() { return loadList(); },
+      load: loadList,
       async insert(payload) {
         var now = Date.now();
         var station = Object.assign({
           id: 'st_' + now + '_' + Math.random().toString(36).slice(2, 8),
-          createdAt: now, foodRefillCount: 0, waterRefillCount: 0, existsConfirmations: 0, missingReporters: []
+          createdAt: now, foodRefillCount: 0, waterRefillCount: 0, existsConfirmations: 0, missingReporters: [], needs: [], adoptedBy: ''
         }, payload);
         var list = await loadList();
         list.push(station);
         await saveList(list);
         return station;
       },
-      async update(id, patch) {
+      refill: function (id, kind) {
+        return logged(id, kind + '_refill', '', mutate(id, function (s) {
+          s[kind + 'LastRefill'] = Date.now();
+          s[kind + 'RefillCount'] = (s[kind + 'RefillCount'] || 0) + 1;
+          return s;
+        }));
+      },
+      confirm: function (id) {
+        return logged(id, 'confirmed', '', mutate(id, function (s) {
+          s.existsConfirmations = (s.existsConfirmations || 0) + 1; s.missingReporters = []; return s;
+        }));
+      },
+      reportMissing: function (id, reason) {
+        return logged(id, 'reported_missing', reason, mutate(id, function (s) {
+          var r = (s.missingReporters || []).slice();
+          if (r.indexOf(state.deviceId) === -1) r.push(state.deviceId);
+          s.missingReporters = r; return s;
+        }));
+      },
+      adopt: function (id) {
+        return logged(id, 'adopted', '', mutate(id, function (s) {
+          if (s.adoptedBy && s.adoptedDevice && s.adoptedDevice !== state.deviceId) throw new Error('already adopted');
+          s.adoptedBy = state.nickname; s.adoptedAt = Date.now(); s.adoptedDevice = state.deviceId; return s;
+        }));
+      },
+      unadopt: function (id) {
+        return logged(id, 'unadopted', '', mutate(id, function (s) {
+          if (s.adoptedDevice && s.adoptedDevice !== state.deviceId) throw new Error('not your adoption');
+          s.adoptedBy = ''; s.adoptedAt = null; s.adoptedDevice = ''; return s;
+        }));
+      },
+      async edit(id, f) {
+        var current = (await loadList()).filter(function (s) { return s.id === id; })[0];
+        if (!current) throw new Error('station not found');
+        await addRevision(current);
+        return logged(id, 'edited', '', mutate(id, function (s) { return Object.assign(s, snapshotOf(f)); }));
+      },
+      revisions: function (id) { return getJSON('scoutpaw:revisions:' + id, []); },
+      async revert(revId) {
         var list = await loadList();
-        var updated = null;
-        list = list.map(function (s) {
-          if (s.id !== id) return s;
-          updated = Object.assign({}, s, patch);
-          return updated;
-        });
-        await saveList(list);
-        return updated;
+        for (var i = 0; i < list.length; i++) {
+          var revs = await getJSON('scoutpaw:revisions:' + list[i].id, []);
+          var rev = revs.filter(function (r) { return r.id === revId; })[0];
+          if (!rev) continue;
+          await addRevision(list[i]);
+          return logged(list[i].id, 'reverted', '', mutate(list[i].id, function (s) { return Object.assign(s, rev.snapshot); }));
+        }
+        throw new Error('revision not found');
       }
     };
   }
@@ -538,16 +682,14 @@
     : (window.storage ? makeBlobDB(claudeStorageGet, claudeStorageSet) : makeBlobDB(localGet, localSet));
 
   /* ---------------- ACTIVITY LOG (station_events) ----------------
-     Falls back to a per-device localStorage feed when Supabase isn't
-     configured, so the activity section still shows something while
-     testing without a backend. */
+     With Supabase, the server functions write every action's event; the
+     client only logs 'created'. Locally, every event is written here. */
   var EventsDB = {
     async log(stationId, type, actor, detail) {
       if (supabaseReady) {
         try {
           await fetch(SUPABASE_URL + '/rest/v1/station_events', {
-            method: 'POST',
-            headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
+            method: 'POST', headers: sbHeaders(),
             body: JSON.stringify({ station_id: stationId, type: type, actor: actor || '', detail: detail || '' })
           });
         } catch (e) { /* best-effort */ }
@@ -563,70 +705,52 @@
     async list(stationId) {
       if (supabaseReady) {
         try {
-          var res = await fetch(SUPABASE_URL + '/rest/v1/station_events?station_id=eq.' + encodeURIComponent(stationId) + '&order=created_at.desc&limit=8', {
-            headers: { apikey: SUPABASE_ANON_KEY }
-          });
-          if (!res.ok) return [];
-          var rows = await res.json();
+          var rows = await sbFetch('station_events?select=type,actor,detail,created_at&station_id=eq.' + encodeURIComponent(stationId) + '&order=created_at.desc&limit=8');
           return rows.map(function (r) { return { type: r.type, actor: r.actor, detail: r.detail || '', createdAt: Date.parse(r.created_at) }; });
         } catch (e) { return []; }
       }
-      try {
-        var key2 = 'scoutpaw:events:' + stationId;
-        return JSON.parse(localStorage.getItem(key2) || '[]');
-      } catch (e) { return []; }
+      try { return JSON.parse(localStorage.getItem('scoutpaw:events:' + stationId) || '[]'); } catch (e) { return []; }
     }
   };
 
-  /* ---------------- ANIMAL REPORTS (injured/sick sightings) ---------------- */
+  /* ---------------- ANIMAL REPORTS (injured/sick sightings) ----------------
+     The contact field is write-only for the public: it's never read back. */
+  function rowToReport(r) {
+    return { id: r.id, lat: r.lat, lng: r.lng, description: r.description, photo: r.photo, createdAt: Date.parse(r.created_at) };
+  }
+  var REPORTS_KEY = 'scoutpaw:reports:v1';
   var ReportsDB = {
     async insert(payload) {
       if (!supabaseReady) {
-        var key = 'scoutpaw:reports:v1';
-        var list = JSON.parse(localStorage.getItem(key) || '[]');
+        var list = JSON.parse(localStorage.getItem(REPORTS_KEY) || '[]');
         var row = Object.assign({ id: 'rp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8), status: 'open', createdAt: Date.now() }, payload);
         list.push(row);
-        localStorage.setItem(key, JSON.stringify(list));
+        localStorage.setItem(REPORTS_KEY, JSON.stringify(list));
         return row;
       }
-      var res = await fetch(SUPABASE_URL + '/rest/v1/animal_reports', {
-        method: 'POST',
-        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      var rows = await sbFetch('animal_reports?select=' + REPORT_COLS, {
+        method: 'POST', headers: sbHeaders({ Prefer: 'return=representation' }),
         body: JSON.stringify({ lat: payload.lat, lng: payload.lng, description: payload.description, photo: payload.photo || '', contact: payload.contact || '' })
       });
-      if (!res.ok) throw new Error('Report insert failed (' + res.status + ')');
-      var rows = await res.json();
-      var r = rows[0];
-      return { id: r.id, lat: r.lat, lng: r.lng, description: r.description, photo: r.photo, contact: r.contact, createdAt: Date.parse(r.created_at) };
+      return rowToReport(rows[0]);
     },
     async loadOpen() {
       if (!supabaseReady) {
-        var key = 'scoutpaw:reports:v1';
-        var list = JSON.parse(localStorage.getItem(key) || '[]');
-        return list.filter(function (r) { return r.status !== 'resolved'; });
+        return JSON.parse(localStorage.getItem(REPORTS_KEY) || '[]').filter(function (r) { return r.status !== 'resolved'; });
       }
       try {
-        var res = await fetch(SUPABASE_URL + '/rest/v1/animal_reports?select=*&status=eq.open&order=created_at.desc', {
-          headers: { apikey: SUPABASE_ANON_KEY }
-        });
-        if (!res.ok) return [];
-        var rows = await res.json();
-        return rows.map(function (r) { return { id: r.id, lat: r.lat, lng: r.lng, description: r.description, photo: r.photo, contact: r.contact, createdAt: Date.parse(r.created_at) }; });
+        var rows = await sbFetch('animal_reports?select=' + REPORT_COLS + '&status=eq.open&order=created_at.desc');
+        return rows.map(rowToReport);
       } catch (e) { return []; }
     },
     async resolve(id) {
       if (!supabaseReady) {
-        var key = 'scoutpaw:reports:v1';
-        var list = JSON.parse(localStorage.getItem(key) || '[]');
-        list = list.map(function (r) { if (r.id === id) r.status = 'resolved'; return r; });
-        localStorage.setItem(key, JSON.stringify(list));
+        var list = JSON.parse(localStorage.getItem(REPORTS_KEY) || '[]');
+        list.forEach(function (r) { if (r.id === id) r.status = 'resolved'; });
+        localStorage.setItem(REPORTS_KEY, JSON.stringify(list));
         return;
       }
-      await fetch(SUPABASE_URL + '/rest/v1/animal_reports?id=eq.' + encodeURIComponent(id), {
-        method: 'PATCH',
-        headers: { apikey: SUPABASE_ANON_KEY, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'resolved' })
-      });
+      await sbFetch('rpc/resolve_animal_report', { method: 'POST', body: JSON.stringify({ p_id: id }) });
     }
   };
 
@@ -672,27 +796,33 @@
     var days = (Date.now() - lastRefillMs) / DAY_MS;
     return Math.max(0, Math.min(100, Math.round(100 - days * 20)));
   }
-  function healthColor(pct) {
-    if (pct >= 85) return getCss('--h-healthy');
-    if (pct >= 65) return getCss('--h-good');
-    if (pct >= 45) return getCss('--h-warning');
-    if (pct >= 20) return getCss('--h-low');
-    return getCss('--h-critical');
-  }
-  /* Markers use a simpler 3-color + flagged hierarchy than the bars do --
-     easier to tell apart at a glance/distance than 5 close shades of
-     green/yellow/orange. Bars and sorting still use the full computeHealth()
-     percentage; only the marker pin color and the urgent-pulse threshold
-     are bucketed. */
+  /* Three tiers everywhere (markers, bars, lists): easy to tell apart at a
+     glance. The status word still uses five steps for nuance. */
   function markerTier(pct) {
-    if (pct >= 65) return 'healthy';
-    if (pct >= 30) return 'attention';
-    return 'refill';
+    if (pct >= 65) return 'good';
+    if (pct >= 30) return 'warn';
+    return 'bad';
   }
-  function markerTierColor(tier) {
-    if (tier === 'healthy') return getCss('--h-healthy');
-    if (tier === 'attention') return getCss('--h-warning');
-    return getCss('--h-critical');
+  function tierVar(tier) { return 'var(--h-' + tier + ')'; }
+  function healthColor(pct) { return tierVar(markerTier(pct)); }
+
+  /* The signature: a ring around the station that fills with its health,
+     like the level in a bowl. size: '' (map), 'lg' (station sheet). */
+  function glyphHtml(type) {
+    if (type === 'both') return '<span class="glyph pair">' + icon('food') + icon('water') + '</span>';
+    return '<span class="glyph">' + icon(type === 'water' ? 'water' : 'food') + '</span>';
+  }
+  function ringSvg(pct) {
+    return '<svg class="ring" viewBox="0 0 36 36" aria-hidden="true">' +
+      '<circle class="track" cx="18" cy="18" r="16"/>' +
+      (pct > 0 ? '<circle class="level" cx="18" cy="18" r="16" pathLength="100" stroke-dasharray="' + Math.max(pct, 3) + ' 100"/>' : '') +
+    '</svg>';
+  }
+  function markerHtml(s, size) {
+    var flagged = isFlagged(s);
+    var pct = flagged ? 0 : worstHealth(s);
+    var cls = flagged ? 'flagged' : markerTier(pct);
+    return '<div class="st-marker ' + cls + (size ? ' ' + size : '') + '">' + ringSvg(pct) + glyphHtml(s.type) + '</div>';
   }
   function healthStatusKey(pct) {
     if (pct >= 85) return 'statusFresh';
@@ -700,13 +830,6 @@
     if (pct >= 45) return 'statusAttention';
     if (pct >= 20) return 'statusNeedsRefill';
     return 'statusEmpty';
-  }
-  var cssCache = {};
-  function getCss(varName) {
-    if (!cssCache[varName]) {
-      cssCache[varName] = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
-    }
-    return cssCache[varName];
   }
   function relevantHealths(station) {
     var out = [];
@@ -747,7 +870,18 @@
      Leaflet renders raster tiles as plain <img> elements on the main
      thread -- no Web Workers, no blob: URLs -- so it works in sandboxes
      that block worker construction (unlike MapLibre GL / WebGL renderers). */
-  var map;
+  /* OSM tiles, toned down in CSS (style.css, .leaflet-tile-pane) so the
+     streets stay calm and the station rings carry the color. Dark mode
+     inverts them. shortcut: OSM's public tile server is for light use only;
+     move to a dedicated tile provider if ScoutPaw gets real traffic. */
+  var map, tileLayer;
+  function setBasemap() {
+    if (tileLayer) return;
+    tileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
+    }).addTo(map);
+  }
   try {
     map = L.map('map', {
       center: DEFAULT_CENTER_LATLNG,
@@ -756,13 +890,7 @@
       doubleClickZoom: false
     });
     L.control.zoom({ position: 'topright' }).addTo(map);
-    var tileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors'
-    }).addTo(map);
-    tileLayer.on('tileerror', function (e) {
-      console.warn('Tile failed to load', e);
-    });
+    setBasemap();
   } catch (err) {
     fatalError('The map could not start in this browser: ' + (err && err.message ? err.message : err));
     return;
@@ -794,11 +922,15 @@
     ? L.markerClusterGroup({
         maxClusterRadius: 50,
         spiderfyOnMaxZoom: true,
+        showCoverageOnHover: false,
+        // The cluster's ring shows what share of the stations inside are healthy.
         iconCreateFunction: function (cluster) {
-          var count = cluster.getChildCount();
-          var size = count < 10 ? 38 : count < 50 ? 44 : 50;
+          var children = cluster.getAllChildMarkers();
+          var count = children.length;
+          var good = children.filter(function (m) { return m.options.tier === 'good'; }).length;
+          var size = count < 10 ? 40 : count < 50 ? 44 : 52;
           return L.divIcon({
-            html: '<div class="pp-cluster">' + count + '</div>',
+            html: '<div class="st-cluster">' + ringSvg(Math.round(100 * good / count)) + '<span>' + count + '</span></div>',
             className: 'pp-cluster-icon', iconSize: [size, size]
           });
         }
@@ -917,25 +1049,11 @@
       playTone(ctx, 740, now, 0.18, 0.09);
     }
   }
-  function updateSoundBtn() {
-    document.getElementById('soundBtn').textContent = state.soundOn ? '\uD83D\uDD0A' : '\uD83D\uDD07';
-  }
-  document.getElementById('soundBtn').addEventListener('click', async function () {
-    state.soundOn = !state.soundOn;
-    updateSoundBtn();
-    var prefs = await loadPrefs();
-    prefs.soundOn = state.soundOn;
-    await savePrefs(prefs);
-    if (state.soundOn) playSound('confirm');
-  });
 
   /* ---------------- APPEARANCE (theme / color blind mode) ---------------- */
   function applyTheme(mode) {
-    if (mode === 'dark' || mode === 'light') {
-      document.documentElement.setAttribute('data-theme', mode);
-    } else {
-      document.documentElement.removeAttribute('data-theme');
-    }
+    if (mode !== 'dark') mode = 'light';
+    document.documentElement.setAttribute('data-theme', mode);
   }
   function applyColorblind(on) {
     if (on) document.documentElement.setAttribute('data-colorblind', '1');
@@ -1014,19 +1132,31 @@
     if (state.tempMarker) { state.tempMarker.remove(); state.tempMarker = null; }
     state.pendingLatLng = [lat, lng];
 
-    var icon = L.divIcon({
-      html: '<div class="bounce-pin"><div class="bounce-pin-body"><span>' + ICON.other + '</span></div></div>',
-      className: 'pp-marker-icon', iconSize: [34, 44], iconAnchor: [17, 38]
+    var pinIcon = L.divIcon({
+      html: '<div class="drop-pin"><svg viewBox="0 0 32 40" aria-hidden="true"><path d="M16 39s13-12.4 13-23A13 13 0 0 0 3 16c0 10.6 13 23 13 23Z" fill="currentColor" stroke="#fff" stroke-width="2"/><circle cx="16" cy="16" r="5" fill="#fff"/></svg></div>',
+      className: 'pp-marker-icon', iconSize: [32, 40], iconAnchor: [16, 39]
     });
-    state.tempMarker = L.marker([lat, lng], { icon: icon }).addTo(map);
+    state.tempMarker = L.marker([lat, lng], { icon: pinIcon, draggable: true, autoPan: true }).addTo(map);
+    // Fine-tune the spot by dragging the pin; the popup and address follow it.
+    state.tempMarker.on('dragend', function () {
+      var ll = state.tempMarker.getLatLng();
+      activateAddPin(ll.lat, ll.lng);
+    });
 
-    var popup = L.popup({ closeButton: true, offset: [0, -34], className: 'pp-popup', autoPan: true })
+    var thisPin = state.tempMarker;
+    L.popup({ closeButton: true, offset: [0, -36], className: 'pp-popup', autoPan: true })
+      .on('remove', function () {
+        // Closing the popup clears its pin, unless a newer pin already replaced it.
+        if (state.tempMarker === thisPin) { thisPin.remove(); state.tempMarker = null; }
+      })
       .setLatLng([lat, lng])
       .setContent(
         '<div class="pp-popup-inner">' +
           '<div class="pp-popup-addr" id="popupAddr">' + t('locating') + '</div>' +
-          '<button class="pp-popup-add" id="popupReportBtn" aria-label="' + t('reportAnimal') + '" style="background:var(--h-critical);">🚑</button>' +
-          '<button class="pp-popup-add" id="popupAddBtn" aria-label="' + t('addStation') + '">+</button>' +
+          '<div class="pp-popup-actions">' +
+            '<button class="primary" id="popupAddBtn">' + icon('plus', 'sm') + t('popupAddHere') + '</button>' +
+            '<button id="popupReportBtn">' + icon('cross', 'sm') + t('popupReportHere') + '</button>' +
+          '</div>' +
         '</div>'
       )
       .openOn(map);
@@ -1088,33 +1218,33 @@
   function renderFormBody(existing, loc) {
     var body = document.getElementById('formBody');
     body.innerHTML =
-      '<div class="locationcaption" id="locCaption">\uD83D\uDCCD ' + t('location') + ': ' + loc[0].toFixed(5) + ', ' + loc[1].toFixed(5) + '</div>' +
-      '<div class="field"><label>' + t('fieldName') + '</label>' +
-        '<input type="text" id="fName" placeholder="' + t('fieldNamePh') + '" value="' + (existing ? escapeAttr(existing.name) : '') + '"></div>' +
-      '<div class="field"><label>' + t('fieldDescription') + '</label>' +
-        '<textarea id="fDesc" placeholder="' + t('fieldDescriptionPh') + '">' + (existing ? escapeHtml(existing.description) : '') + '</textarea></div>' +
+      '<div class="locationcaption">' + icon('pin', 'sm') + '<span id="locCaption">' + loc[0].toFixed(5) + ', ' + loc[1].toFixed(5) + '</span></div>' +
+      '<div class="field"><label for="fName">' + t('fieldName') + '</label>' +
+        '<input type="text" id="fName" maxlength="120" placeholder="' + t('fieldNamePh') + '" value="' + (existing ? escapeAttr(existing.name) : '') + '"></div>' +
+      '<div class="field"><label for="fDesc">' + t('fieldDescription') + '</label>' +
+        '<textarea id="fDesc" maxlength="1000" placeholder="' + t('fieldDescriptionPh') + '">' + (existing ? escapeHtml(existing.description) : '') + '</textarea></div>' +
       '<div class="field"><label>' + t('fieldType') + '</label>' +
         '<div class="optionrow" id="typeRow">' +
-          option('water', ICON.water, t('typeWater')) +
-          option('food', ICON.food, t('typeFood')) +
-          option('both', ICON.both, t('typeBoth')) +
+          option('water', icon('water'), t('typeWater')) +
+          option('food', icon('food'), t('typeFood')) +
+          option('both', icon('food') + icon('water'), t('typeBoth')) +
         '</div></div>' +
       '<div class="field"><label>' + t('fieldAnimals') + '</label>' +
-        '<div class="optionrow" id="animalRow">' +
-          animalOpt('cats', ICON.cats, t('animalCats')) +
-          animalOpt('dogs', ICON.dogs, t('animalDogs')) +
-          animalOpt('birds', ICON.birds, t('animalBirds')) +
-          animalOpt('other', ICON.other, t('animalOther')) +
+        '<div class="optionrow four" id="animalRow">' +
+          animalOpt('cats', icon('cats'), t('animalCats')) +
+          animalOpt('dogs', icon('dogs'), t('animalDogs')) +
+          animalOpt('birds', icon('birds'), t('animalBirds')) +
+          animalOpt('other', icon('other'), t('animalOther')) +
         '</div></div>' +
       '<div class="field"><label>' + t('fieldNeeds') + '</label>' +
-        '<div class="optionrow" id="needsRow">' +
-          NEED_DEFS.map(function (d) { return needOpt(d.k, d.icon, t(d.labelKey)); }).join('') +
+        '<div class="optionrow four" id="needsRow">' +
+          NEED_DEFS.map(function (d) { return needOpt(d.k, icon(d.icon), t(d.labelKey)); }).join('') +
         '</div></div>' +
       '<div class="field"><label>' + t('fieldPhotos') + '</label>' +
         '<div class="photoupload" id="formPhotoRow"></div>' +
         '<div class="hint">' + t('photoHint') + '</div></div>' +
-      '<div class="field"><label>' + t('fieldNickname') + '</label>' +
-        '<input type="text" id="fNick" placeholder="' + t('nicknamePh') + '" value="' + escapeAttr(state.nickname) + '"></div>' +
+      '<div class="field"><label for="fNick">' + t('fieldNickname') + '</label>' +
+        '<input type="text" id="fNick" maxlength="60" placeholder="' + t('nicknamePh') + '" value="' + escapeAttr(state.nickname) + '"></div>' +
       '<button class="primarybtn" id="formSubmit">' + (existing ? t('saveChanges') : t('submit')) + '</button>';
 
     document.getElementById('typeRow').querySelectorAll('.option').forEach(function (el) {
@@ -1128,34 +1258,30 @@
       el.addEventListener('click', function () {
         var v = el.getAttribute('data-v');
         formAnimals[v] = !formAnimals[v];
-        el.classList.toggle('on', !!formAnimals[v]);
+        setOn(el, !!formAnimals[v]);
       });
     });
     document.getElementById('needsRow').querySelectorAll('.option').forEach(function (el) {
       el.addEventListener('click', function () {
         var v = el.getAttribute('data-v');
         formNeeds[v] = !formNeeds[v];
-        el.classList.toggle('on', !!formNeeds[v]);
+        setOn(el, !!formNeeds[v]);
       });
     });
     renderPhotoSlots('formPhotoRow', formPhotoFiles, formPhotoPreviews);
     document.getElementById('formSubmit').addEventListener('click', function () { submitForm(existing, loc); });
   }
 
-  function option(v, emo, label) {
-    return '<div class="option" data-v="' + v + '"><span class="emo">' + emo + '</span>' + label + '</div>';
+  function optionBtn(v, iconHtml, label, on) {
+    return '<button type="button" class="option' + (on ? ' on' : '') + '" data-v="' + v + '" aria-pressed="' + !!on + '">' + iconHtml + '<span>' + label + '</span></button>';
   }
-  function animalOpt(v, emo, label) {
-    var on = formAnimals[v] ? ' on' : '';
-    return '<div class="option' + on + '" data-v="' + v + '"><span class="emo">' + emo + '</span>' + label + '</div>';
-  }
-  function needOpt(v, emo, label) {
-    var on = formNeeds[v] ? ' on' : '';
-    return '<div class="option' + on + '" data-v="' + v + '"><span class="emo">' + emo + '</span>' + label + '</div>';
-  }
+  function setOn(el, on) { el.classList.toggle('on', on); el.setAttribute('aria-pressed', String(on)); }
+  function option(v, iconHtml, label) { return optionBtn(v, iconHtml, label, false); }
+  function animalOpt(v, iconHtml, label) { return optionBtn(v, iconHtml, label, formAnimals[v]); }
+  function needOpt(v, iconHtml, label) { return optionBtn(v, iconHtml, label, formNeeds[v]); }
   function updateTypeOptions() {
     document.getElementById('typeRow').querySelectorAll('.option').forEach(function (el) {
-      el.classList.toggle('on', el.getAttribute('data-v') === formTypeSel);
+      setOn(el, el.getAttribute('data-v') === formTypeSel);
     });
   }
 
@@ -1167,9 +1293,9 @@
     host.innerHTML = filesArr.map(function (_, i) {
       var preview = previewsArr[i];
       return '<div class="photoslot" data-i="' + i + '">' +
-        (preview ? '<img src="' + escapeAttr(preview) + '">' : '<span>' + t('photoAdd') + '</span>') +
-        '<input type="file" accept="image/*" data-i="' + i + '">' +
-        (preview ? '<button type="button" class="rm" data-i="' + i + '">✕</button>' : '') +
+        (preview ? '<img src="' + escapeAttr(preview) + '" alt="">' : icon('camera') + '<span>' + t('photoAdd') + '</span>') +
+        '<input type="file" accept="image/*" data-i="' + i + '" aria-label="' + escapeAttr(t('photoAdd')) + '">' +
+        (preview ? '<button type="button" class="rm" data-i="' + i + '" aria-label="' + escapeAttr(t('close')) + '">' + icon('x') + '</button>' : '') +
       '</div>';
     }).join('');
     host.querySelectorAll('input[type=file]').forEach(function (inp) {
@@ -1259,7 +1385,7 @@
   async function reverseGeocodeFill(loc) {
     var addr = await reverseGeocode(loc[0], loc[1]);
     var cap = document.getElementById('locCaption');
-    if (cap) cap.innerHTML = '\uD83D\uDCCD ' + escapeHtml(addr);
+    if (cap) cap.textContent = addr;
   }
   function shortAddress(full) {
     var parts = full.split(',').map(function (p) { return p.trim(); });
@@ -1286,7 +1412,7 @@
     try {
       var photos = await resolvePhotos(formPhotoFiles, formPhotoPreviews);
       if (existing) {
-        var updated = await DB.update(existing.id, {
+        var updated = await DB.edit(existing.id, {
           name: name, description: desc, type: formTypeSel, animals: animals, needs: needs, photos: photos
         });
         state.stations = state.stations.map(function (s) { return s.id === existing.id ? updated : s; });
@@ -1311,98 +1437,133 @@
         playSound('add');
       }
     } catch (e) {
+      // Keep the sheet open so nothing typed is lost; the person can retry.
+      console.warn(e);
       toast(t('errorSaving'));
+      submitBtn.disabled = false;
+      submitBtn.classList.remove('busy');
+      return;
     }
     submitBtn.disabled = false;
     submitBtn.classList.remove('busy');
     closeSheet('form');
+    if (state.tempMarker) { state.tempMarker.remove(); state.tempMarker = null; }
     renderMarkers();
     renderStatsPill();
+    if (existing) openDetail(updated);
   }
 
   document.getElementById('addBtnText').textContent = t('addStation');
 
   /* ---------------- STATION DETAIL ---------------- */
   function isFlagged(s) { return (s.missingReporters || []).length >= 5; }
+  function stationName(s) { return s.name || t('stationFallback'); }
+  // Only show images from http(s) or inline image data -- photos are user-supplied.
+  function safeImg(u) { return /^(https?:\/\/|data:image\/)/i.test(u || '') ? u : ''; }
 
   function openDetail(station) {
-    document.getElementById('detailTitle').textContent = station.name || (state.lang === 'sr' ? 'Stanica' : 'Station');
+    document.getElementById('detailTitle').textContent = stationName(station);
     renderDetailBody(station);
     openSheet('detail');
+  }
+
+  function lastRefillOf(s) {
+    var times = [];
+    if (s.type !== 'water' && s.foodLastRefill) times.push(s.foodLastRefill);
+    if (s.type !== 'food' && s.waterLastRefill) times.push(s.waterLastRefill);
+    return times.length ? Math.max.apply(null, times) : null;
   }
 
   function renderDetailBody(s) {
     var body = document.getElementById('detailBody');
     body.setAttribute('data-station-id', s.id);
-    var flaggedNotice = isFlagged(s) ? '<div class="flagnotice">\u26A0\uFE0F ' + t('flaggedNotice') + '</div>' : '';
+    var flagged = isFlagged(s);
+    var worst = worstHealth(s);
 
-    var tags = (s.animals || []).map(function (a) {
-      return '<span class="tag">' + ICON[a] + ' ' + t('animal' + capitalize(a)) + '</span>';
-    }).join('');
-
-    var needsHtml = '';
-    if (s.needs && s.needs.length) {
-      needsHtml = '<div class="tagrow">' + s.needs.map(function (k) {
-        var def = NEED_DEFS.filter(function (d) { return d.k === k; })[0];
-        return def ? '<span class="tag need">' + def.icon + ' ' + t(def.labelKey) + '</span>' : '';
-      }).join('') + '</div>';
-    }
-
-    var adoptHtml = '';
-    if (s.adoptedBy) {
-      var mineAdopt = state.nickname && s.adoptedBy === state.nickname;
-      adoptHtml = '<div class="adoptbadge">\uD83E\uDD1D ' + (mineAdopt ? t('adoptedByYou') : t('adoptedBy', { name: escapeHtml(s.adoptedBy) })) + '</div>';
-    }
-
-    var photosHtml = '';
-    if (s.photos && s.photos.length) {
-      photosHtml = '<div class="photos">' + s.photos.map(function (p, i) {
-        return '<button type="button" class="photothumb" data-i="' + i + '" aria-label="' + t('photoViewAria') + '">' +
-          '<img src="' + escapeAttr(p) + '" loading="lazy" onerror="this.closest(\'.photothumb\').style.display=\'none\'">' +
-        '</button>';
-      }).join('') + '</div>';
-    }
-
-    var credHtml = renderCredibility(s);
-    var navHtml = renderNavButtons(s);
-
-    var healthHtml = '';
-    if (s.type !== 'water') healthHtml += healthBlock(t('foodHealth'), s.foodLastRefill, 'food');
-    if (s.type !== 'food') healthHtml += healthBlock(t('waterHealth'), s.waterLastRefill, 'water');
-
-    var actions = '';
-    if (s.type !== 'water') actions += '<div class="actionbtn" data-act="food"><span class="emo">' + ICON.food + '</span>' + t('addedFood') + '</div>';
-    if (s.type !== 'food') actions += '<div class="actionbtn" data-act="water"><span class="emo">' + ICON.water + '</span>' + t('addedWater') + '</div>';
-
-    body.innerHTML =
-      flaggedNotice +
-      (tags ? '<div class="tagrow">' + tags + '</div>' : '') +
-      needsHtml +
-      (s.description ? '<p class="detail-desc">' + escapeHtml(s.description) + '</p>' : '') +
-      photosHtml +
-      adoptHtml +
-      credHtml +
-      healthHtml +
-      navHtml +
-      '<div class="actionrow">' + actions + '</div>' +
-      '<div class="actionrow" id="stillMissingRow" style="margin-top:8px;">' +
-        '<div class="actionbtn" data-act="still"><span class="emo">\uD83D\uDC4D</span>' + t('stillHere') + '</div>' +
-        '<div class="actionbtn warn" id="reportMissingBtn"><span class="emo">\u26A0\uFE0F</span>' + t('reportMissing') + '</div>' +
-      '</div>' +
-      '<div id="reasonPickerHost"></div>' +
-      '<button class="secondarybtn" id="adoptBtn">' + (s.adoptedBy ? t('unadoptStation') : t('adoptStation')) + '</button>' +
-      '<div class="metafoot"><span>' + t('addedBy') + ' ' + (s.createdBy ? escapeHtml(s.createdBy) : t('aNeighbor')) + '</span>' +
-        '<button id="editStationBtn">' + t('edit') + '</button></div>' +
-      '<div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">' +
-        '<div style="font-size:13px;font-weight:600;color:var(--ink-soft);margin-bottom:6px;">' + t('activityTitle') + '</div>' +
-        '<div class="eventlist" id="stationEventList"><div class="skeleton-row"></div><div class="skeleton-row"></div></div>' +
+    // 1. The level card: the ring, one status word, when it was last refilled.
+    var levels = '';
+    if (s.type !== 'water') levels += healthBlock(t('foodHealth'), s.foodLastRefill);
+    if (s.type !== 'food') levels += healthBlock(t('waterHealth'), s.waterLastRefill);
+    var levelCard =
+      '<div class="levelcard">' + markerHtml(s, 'lg') +
+        '<div class="levelcard-main">' +
+          '<div class="levelcard-status">' + (flagged ? t('reliabilityFlagged') : t(healthStatusKey(worst))) + '</div>' +
+          '<div class="levelcard-meta">' + t('lastRefillWhen', { when: fmtSince(lastRefillOf(s)) }) + '</div>' +
+        '</div>' +
       '</div>';
 
-    body.querySelectorAll('.actionbtn[data-act]').forEach(function (el) {
-      el.addEventListener('click', function () { handleStationAction(s.id, el.getAttribute('data-act')); });
+    // 2. The main action: refill. Then the two quieter ones.
+    var refill = '<div class="refillrow">';
+    if (s.type !== 'water') refill += '<button class="primarybtn" data-act="food">' + icon('food') + t('addedFood') + '</button>';
+    if (s.type !== 'food') refill += '<button class="primarybtn" data-act="water">' + icon('water') + t('addedWater') + '</button>';
+    refill += '</div>';
+    var sub =
+      '<div class="subactions" id="stillMissingRow">' +
+        '<button class="quietbtn" data-act="still">' + icon('check', 'sm') + t('stillHere') + '</button>' +
+        '<button class="quietbtn danger" id="reportMissingBtn">' + icon('flag', 'sm') + t('reportMissing') + '</button>' +
+      '</div><div id="reasonPickerHost"></div>';
+
+    // 3. What it is.
+    var tags = (s.animals || []).map(function (a) {
+      return '<span class="tag">' + icon(a) + t('animal' + capitalize(a)) + '</span>';
+    }).join('') + (s.needs || []).map(function (k) {
+      var def = NEED_DEFS.filter(function (d) { return d.k === k; })[0];
+      return def ? '<span class="tag need">' + icon(def.icon) + t(def.labelKey) + '</span>' : '';
+    }).join('');
+    var photos = (s.photos || []).map(safeImg).filter(Boolean);
+    var photosHtml = photos.length ? '<div class="photos">' + photos.map(function (p, i) {
+      return '<button type="button" class="photothumb" data-i="' + i + '" aria-label="' + t('photoViewAria') + '">' +
+        '<img src="' + escapeAttr(p) + '" alt="" loading="lazy" onerror="this.closest(\'.photothumb\').style.display=\'none\'">' +
+      '</button>';
+    }).join('') + '</div>' : '';
+
+    var n = s.existsConfirmations || 0;
+    var credDot = flagged ? 'var(--h-bad)' : (n > 0 ? 'var(--h-good)' : 'var(--flagged)');
+    var cred = '<div class="metarow"><span class="statusdot" style="background:' + credDot + '"></span>' +
+      escapeHtml(n > 0 ? t('credibilityConfirmations', { n: n }) : t('credibilityConfirmationsZero')) + '</div>';
+    var adopt = '';
+    var isAdopted = !!(s.adoptedBy || s.adoptedAt);
+    var mine = state.myAdoptions.indexOf(s.id) !== -1;
+    if (isAdopted) {
+      adopt = '<div class="metarow">' + icon('heart') + (mine ? t('adoptedByYou') : t('adoptedBy', { name: escapeHtml(s.adoptedBy || t('aNeighbor')) })) + '</div>';
+    }
+
+    var gmaps = 'https://www.google.com/maps/dir/?api=1&destination=' + s.lat + ',' + s.lng;
+    var amaps = 'https://maps.apple.com/?daddr=' + s.lat + ',' + s.lng;
+    var nav = '<div class="navrow">' +
+      '<a class="navbtn" href="' + gmaps + '" target="_blank" rel="noopener noreferrer">' + icon('nav') + t('navGoogleMaps') + '</a>' +
+      '<a class="navbtn" href="' + amaps + '" target="_blank" rel="noopener noreferrer">' + icon('nav') + t('navAppleMaps') + '</a>' +
+    '</div>';
+
+    // Someone else's adoption can't be changed from here (enforced server-side too).
+    var adoptBtn = (isAdopted && !mine) ? '' :
+      '<button class="secondarybtn" id="adoptBtn" style="margin-top:12px">' + icon('heart') + (isAdopted ? t('unadoptStation') : t('adoptStation')) + '</button>';
+
+    body.innerHTML =
+      '<div class="section">' +
+        (flagged ? '<div class="flagnotice">' + t('flaggedNotice') + '</div>' : '') +
+        levelCard +
+        '<div class="levels">' + levels + '</div>' +
+      '</div>' +
+      '<div class="section">' + refill + sub + '</div>' +
+      '<div class="section">' +
+        (tags ? '<div class="tagrow">' + tags + '</div>' : '') +
+        (s.description ? '<p class="detail-desc">' + escapeHtml(s.description) + '</p>' : '') +
+        photosHtml + cred + adopt +
+        '<div style="margin-top:16px">' + nav + '</div>' + adoptBtn +
+      '</div>' +
+      '<div class="section"><h3 class="section-title">' + t('activityTitle') + '</h3>' +
+        '<div class="eventlist" id="stationEventList"><div class="skeleton-row"></div><div class="skeleton-row"></div></div></div>' +
+      '<div class="section"><h3 class="section-title">' + t('revisionsTitle') + '</h3>' +
+        '<div class="revlist" id="stationRevList"><div class="skeleton-row"></div></div></div>' +
+      '<div class="metafoot"><span>' + t('addedBy') + ' ' + escapeHtml(s.createdBy || t('aNeighbor')) + '</span>' +
+        '<button class="linkbtn" id="editStationBtn">' + t('edit') + '</button></div>';
+
+    body.querySelectorAll('[data-act]').forEach(function (el) {
+      el.addEventListener('click', function () { handleStationAction(s.id, el.getAttribute('data-act'), '', el); });
     });
     body.querySelectorAll('.photothumb').forEach(function (el) {
-      el.addEventListener('click', function () { openLightbox(s.photos, parseInt(el.getAttribute('data-i'), 10)); });
+      el.addEventListener('click', function () { openLightbox(photos, parseInt(el.getAttribute('data-i'), 10)); });
     });
     document.getElementById('reportMissingBtn').addEventListener('click', function () {
       document.getElementById('stillMissingRow').style.display = 'none';
@@ -1412,8 +1573,8 @@
       var submitBtn = host.querySelector('#reasonSubmitBtn');
       host.querySelectorAll('.option').forEach(function (opt) {
         opt.addEventListener('click', function () {
-          host.querySelectorAll('.option').forEach(function (o) { o.classList.remove('on'); });
-          opt.classList.add('on');
+          host.querySelectorAll('.option').forEach(function (o) { setOn(o, false); });
+          setOn(opt, true);
           chosen = opt.getAttribute('data-v');
           submitBtn.disabled = false;
         });
@@ -1424,16 +1585,16 @@
       });
       submitBtn.addEventListener('click', function () {
         if (!chosen) return;
-        host.innerHTML = '';
-        handleStationAction(s.id, 'missing', chosen);
+        handleStationAction(s.id, 'missing', chosen, submitBtn);
       });
     });
     document.getElementById('editStationBtn').addEventListener('click', function () {
       closeSheet('detail');
       openForm(s, [s.lat, s.lng]);
     });
-    document.getElementById('adoptBtn').addEventListener('click', function () {
-      if (s.adoptedBy) unadoptStation(s.id); else adoptStation(s.id);
+    var adoptEl = document.getElementById('adoptBtn');
+    if (adoptEl) adoptEl.addEventListener('click', function () {
+      handleStationAction(s.id, isAdopted ? 'unadopt' : 'adopt', '', adoptEl);
     });
 
     EventsDB.list(s.id).then(function (events) {
@@ -1442,46 +1603,69 @@
       if (!list) return;
       if (!events.length) { list.innerHTML = '<div class="eventempty">' + t('activityEmpty') + '</div>'; return; }
       list.innerHTML = events.map(function (ev) {
-        var actor = ev.actor || t('aNeighbor');
-        var text = t('event' + capitalize(camel(ev.type)), { actor: actor });
+        var text = capitalize(t('event' + capitalize(camel(ev.type)), { actor: ev.actor || t('aNeighbor') }));
         if (ev.detail && REASON_KEYS.indexOf(ev.detail) !== -1) text += ' (' + t('reason' + capitalize(ev.detail)) + ')';
         return '<div class="eventrow"><span>' + escapeHtml(text) + '</span><span class="evwhen">' + fmtEventTime(ev.createdAt) + '</span></div>';
       }).join('');
     });
+    renderRevisions(s);
   }
 
-  function healthBlock(label, lastRefill, kind) {
+  /* Edit history: each row is the version as it was before someone's edit.
+     Restoring is itself saved as a new version, so nothing is ever lost. */
+  var FIELD_KEYS = { name: 'fieldName', description: 'fieldDescription', type: 'fieldType', animals: 'fieldAnimals', needs: 'fieldNeeds', photos: 'fieldPhotos' };
+  function changedFields(before, after) {
+    return Object.keys(FIELD_KEYS).filter(function (k) {
+      return JSON.stringify(before[k] || (k === 'name' || k === 'description' || k === 'type' ? '' : [])) !==
+             JSON.stringify(after[k] || (k === 'name' || k === 'description' || k === 'type' ? '' : []));
+    });
+  }
+  function fieldLabel(k) { return t(FIELD_KEYS[k]).replace(/\s*\(.*\)$/, '').toLowerCase(); }
+  function renderRevisions(s) {
+    var body = document.getElementById('detailBody');
+    DB.revisions(s.id).then(function (revs) {
+      if (body.getAttribute('data-station-id') !== s.id) return;
+      var host = document.getElementById('stationRevList');
+      if (!host) return;
+      if (!revs.length) { host.innerHTML = '<div class="eventempty">' + t('revisionsEmpty') + '</div>'; return; }
+      // revs are newest first; the version after rev[i] is rev[i-1], or the current station.
+      host.innerHTML = revs.map(function (r, i) {
+        var after = i === 0 ? snapshotOf(s) : revs[i - 1].snapshot;
+        var fields = changedFields(r.snapshot, after).map(fieldLabel).join(', ');
+        return '<div class="revrow"><div class="revtext"><b>' + escapeHtml(t('revisionBefore', { actor: r.actor || t('aNeighbor') })) + '</b>' +
+            (fields ? '<div>' + escapeHtml(fields) + '</div>' : '') + '</div>' +
+          '<span class="evwhen">' + fmtEventTime(r.createdAt) + '</span>' +
+          '<button class="quietbtn" data-rev="' + escapeAttr(String(r.id)) + '">' + icon('undo', 'sm') + t('revisionRestore') + '</button></div>';
+      }).join('');
+      host.querySelectorAll('[data-rev]').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+          var revId = btn.getAttribute('data-rev');
+          btn.classList.add('busy');
+          try {
+            var updated = await DB.revert(/^\d+$/.test(revId) ? Number(revId) : revId);
+            replaceStation(updated);
+            toast(t('toastRestored'));
+            document.getElementById('detailTitle').textContent = stationName(updated);
+            renderDetailBody(updated);
+            renderMarkers();
+          } catch (e) {
+            console.warn(e);
+            btn.classList.remove('busy');
+            toast(t('errorSaving'));
+          }
+        });
+      });
+    }).catch(function () {
+      var host = document.getElementById('stationRevList');
+      if (host) host.innerHTML = '<div class="eventempty">' + t('revisionsEmpty') + '</div>';
+    });
+  }
+
+  function healthBlock(label, lastRefill) {
     var pct = computeHealth(lastRefill);
-    var color = healthColor(pct);
     return '<div class="healthblock">' +
-      '<div class="hlabel"><span>' + label + '</span>' +
-        '<span class="hstatus" style="color:' + color + '">' + t(healthStatusKey(pct)) + '<span class="pct">' + pct + '%</span></span>' +
-      '</div>' +
-      '<div class="healthbar"><div class="fill" style="width:' + pct + '%; background:' + color + '"></div></div>' +
-      '<div class="healthmeta">' + t('lastRefill') + ': ' + fmtSince(lastRefill) + '</div>' +
-    '</div>';
-  }
-
-  /* ---------------- CREDIBILITY ---------------- */
-  function renderCredibility(s) {
-    var flagged = isFlagged(s);
-    var n = s.existsConfirmations || 0;
-    var badgeKey = flagged ? 'reliabilityFlagged' : (n > 0 ? 'reliabilityVerified' : 'reliabilityUnverified');
-    var badgeColor = flagged ? 'var(--h-critical)' : (n > 0 ? 'var(--h-healthy)' : 'var(--ink-faint)');
-    var confirmText = n > 0 ? t('credibilityConfirmations', { n: n }) : t('credibilityConfirmationsZero');
-    return '<div class="credrow">' +
-      '<span class="credbadge" style="color:' + badgeColor + '; border-color:' + badgeColor + '">' + t(badgeKey) + '</span>' +
-      '<span class="credconfirm">' + escapeHtml(confirmText) + '</span>' +
-    '</div>';
-  }
-
-  /* ---------------- NAVIGATION ---------------- */
-  function renderNavButtons(s) {
-    var gmaps = 'https://www.google.com/maps/dir/?api=1&destination=' + s.lat + ',' + s.lng;
-    var amaps = 'https://maps.apple.com/?daddr=' + s.lat + ',' + s.lng;
-    return '<div class="navrow">' +
-      '<a class="navbtn" href="' + gmaps + '" target="_blank" rel="noopener noreferrer">🧭 ' + t('navGoogleMaps') + '</a>' +
-      '<a class="navbtn" href="' + amaps + '" target="_blank" rel="noopener noreferrer">🧭 ' + t('navAppleMaps') + '</a>' +
+      '<div class="hlabel"><span><b>' + label + '</b><span class="pct">' + pct + '%</span></span><span>' + fmtSince(lastRefill) + '</span></div>' +
+      '<div class="healthbar"><div class="fill" style="width:' + pct + '%; background:' + healthColor(pct) + '"></div></div>' +
     '</div>';
   }
 
@@ -1490,11 +1674,11 @@
     return '<div class="reasonpicker">' +
       '<div class="reasonprompt">' + t('reportReasonPrompt') + '</div>' +
       '<div class="optionrow">' +
-        REASON_KEYS.map(function (k) { return '<div class="option" data-v="' + k + '">' + t('reason' + capitalize(k)) + '</div>'; }).join('') +
+        REASON_KEYS.map(function (k) { return optionBtn(k, '', t('reason' + capitalize(k)), false); }).join('') +
       '</div>' +
       '<div class="reasonbtns">' +
-        '<button class="secondarybtn" id="reasonCancelBtn" style="margin-top:0;">' + t('reportReasonCancel') + '</button>' +
-        '<button class="primarybtn" id="reasonSubmitBtn" style="margin-top:0;" disabled>' + t('reportSubmit') + '</button>' +
+        '<button class="secondarybtn" id="reasonCancelBtn">' + t('reportReasonCancel') + '</button>' +
+        '<button class="primarybtn" id="reasonSubmitBtn" disabled>' + t('reportSubmit') + '</button>' +
       '</div>' +
     '</div>';
   }
@@ -1531,76 +1715,46 @@
     updateLightbox();
   });
 
-  async function handleStationAction(id, act, reason) {
-    var prefs = await loadPrefs();
-    var now = Date.now();
-    var current = state.stations.filter(function (s) { return s.id === id; })[0];
-    if (!current) return;
-
-    var patch = {};
-    if (act === 'food') { patch.foodLastRefill = now; patch.foodRefillCount = (current.foodRefillCount || 0) + 1; }
-    if (act === 'water') { patch.waterLastRefill = now; patch.waterRefillCount = (current.waterRefillCount || 0) + 1; }
-    if (act === 'still') { patch.existsConfirmations = (current.existsConfirmations || 0) + 1; patch.missingReporters = []; }
-    if (act === 'missing') {
-      var reporters = (current.missingReporters || []).slice();
-      if (reporters.indexOf(prefs.deviceId) === -1) reporters.push(prefs.deviceId);
-      patch.missingReporters = reporters;
-    }
-
+  /* ---------------- STATION ACTIONS ---------------- */
+  function replaceStation(updated) {
+    state.stations = state.stations.map(function (s) { return s.id === updated.id ? updated : s; });
+  }
+  async function handleStationAction(id, act, reason, btn) {
+    if (btn) { if (btn.classList.contains('busy')) return; btn.classList.add('busy'); }
     var updated;
     try {
-      updated = await DB.update(id, patch);
+      if (act === 'food' || act === 'water') updated = await DB.refill(id, act);
+      else if (act === 'still') updated = await DB.confirm(id);
+      else if (act === 'missing') updated = await DB.reportMissing(id, reason);
+      else if (act === 'adopt') updated = await DB.adopt(id);
+      else if (act === 'unadopt') updated = await DB.unadopt(id);
+      else return;
     } catch (e) {
-      toast(t('errorSaving'));
+      console.warn(e);
+      if (btn) btn.classList.remove('busy');
+      var msg = String((e && (e.body || e.message)) || '');
+      toast(/already adopted|not your adoption/.test(msg) ? t('adoptTaken') : t('errorSaving'));
       return;
     }
-    state.stations = state.stations.map(function (s) { return s.id === id ? updated : s; });
+    replaceStation(updated);
 
-    var actEventType = { food: 'food_refill', water: 'water_refill', still: 'confirmed', missing: 'reported_missing' };
-    await EventsDB.log(id, actEventType[act], state.nickname, reason || '');
-    if (prefs.myStationIds.indexOf(id) === -1) {
-      prefs.myStationIds.push(id);
-      await savePrefs(prefs);
-      state.myStationIds = prefs.myStationIds;
-    }
+    var prefs = await loadPrefs();
+    if (prefs.myStationIds.indexOf(id) === -1) prefs.myStationIds.push(id);
+    if (act === 'adopt' && prefs.myAdoptions.indexOf(id) === -1) prefs.myAdoptions.push(id);
+    if (act === 'unadopt') prefs.myAdoptions = prefs.myAdoptions.filter(function (x) { return x !== id; });
+    await savePrefs(prefs);
+    state.myStationIds = prefs.myStationIds;
+    state.myAdoptions = prefs.myAdoptions;
 
     if (act === 'food' || act === 'water') { toast(t('toastRefill')); playSound('refill'); }
     if (act === 'still') { toast(t('toastStill')); playSound('confirm'); }
     if (act === 'missing') toast(t('toastReported'));
+    if (act === 'adopt') toast(t('toastAdopted'));
+    if (act === 'unadopt') toast(t('toastUnadopted'));
 
-    renderDetailBody(updated);
+    if (document.getElementById('detailBody').getAttribute('data-station-id') === id) renderDetailBody(updated);
     renderMarkers();
     renderStatsPill();
-  }
-
-  /* ---------------- ADOPTION ---------------- */
-  async function adoptStation(id) {
-    var updated;
-    try { updated = await DB.update(id, { adoptedBy: state.nickname, adoptedAt: Date.now() }); }
-    catch (e) { toast(t('errorSaving')); return; }
-    state.stations = state.stations.map(function (s) { return s.id === id ? updated : s; });
-    await EventsDB.log(id, 'adopted', state.nickname);
-    var prefs = await loadPrefs();
-    if (prefs.myAdoptions.indexOf(id) === -1) prefs.myAdoptions.push(id);
-    if (prefs.myStationIds.indexOf(id) === -1) prefs.myStationIds.push(id);
-    await savePrefs(prefs);
-    state.myStationIds = prefs.myStationIds;
-    toast(t('toastAdopted'));
-    renderDetailBody(updated);
-    renderMarkers();
-  }
-  async function unadoptStation(id) {
-    var updated;
-    try { updated = await DB.update(id, { adoptedBy: '', adoptedAt: null }); }
-    catch (e) { toast(t('errorSaving')); return; }
-    state.stations = state.stations.map(function (s) { return s.id === id ? updated : s; });
-    await EventsDB.log(id, 'unadopted', state.nickname);
-    var prefs = await loadPrefs();
-    prefs.myAdoptions = prefs.myAdoptions.filter(function (x) { return x !== id; });
-    await savePrefs(prefs);
-    toast(t('toastUnadopted'));
-    renderDetailBody(updated);
-    renderMarkers();
   }
 
   /* ---------------- MARKERS ---------------- */
@@ -1643,23 +1797,9 @@
     clearMarkers();
     var visible = state.stations.filter(passesFilters);
     visible.forEach(function (s) {
-      var flagged = isFlagged(s);
-      var pct = worstHealth(s);
-      var tier = markerTier(pct);
-      var color = flagged ? getCss('--flagged') : markerTierColor(tier);
-      var iconHtml = s.type === 'both'
-        ? '<span class="pp-icon-both"><span>' + ICON.food + '</span><span>' + ICON.water + '</span></span>'
-        : '<span class="pp-icon-single">' + (s.type === 'water' ? ICON.water : ICON.food) + '</span>';
-      var urgentClass = (!flagged && tier === 'refill') ? ' urgent' : '';
-      var html =
-        '<div class="pp-marker' + urgentClass + '">' +
-          '<div class="pp-pin" style="border-color:' + color + '">' + iconHtml +
-            (flagged ? '<span class="badge">\u26A0\uFE0F</span>' : '') +
-          '</div>' +
-          '<div class="pp-tail" style="border-top-color:' + color + '"></div>' +
-        '</div>';
-      var divIcon = L.divIcon({ html: html, className: 'pp-marker-icon', iconSize: [38, 46], iconAnchor: [19, 46] });
-      var marker = L.marker([s.lat, s.lng], { icon: divIcon });
+      var tier = isFlagged(s) ? 'flagged' : markerTier(worstHealth(s));
+      var divIcon = L.divIcon({ html: markerHtml(s), className: 'pp-marker-icon', iconSize: [36, 36], iconAnchor: [18, 18] });
+      var marker = L.marker([s.lat, s.lng], { icon: divIcon, tier: tier, title: stationName(s), keyboard: true });
       marker.on('click', function () { openDetail(s); });
       stationLayer.addLayer(marker);
       state.markers.push(marker);
@@ -1703,29 +1843,31 @@
     var reports;
     try { reports = await ReportsDB.loadOpen(); } catch (e) { return; }
     reports.forEach(function (r) {
-      var icon = L.divIcon({ html: '<div class="report-pin">🚑</div>', className: 'pp-marker-icon', iconSize: [34, 34], iconAnchor: [17, 17] });
-      var marker = L.marker([r.lat, r.lng], { icon: icon }).addTo(map);
+      var reportIcon = L.divIcon({ html: '<div class="report-pin">' + icon('cross') + '</div>', className: 'pp-marker-icon', iconSize: [30, 30], iconAnchor: [15, 15] });
+      var marker = L.marker([r.lat, r.lng], { icon: reportIcon, title: t('reportAnimal') }).addTo(map);
       marker.on('click', function () { openReportPopup(r, marker); });
       state.reportMarkers.push(marker);
     });
   }
   function openReportPopup(r, marker) {
-    var photoHtml = r.photo ? '<img src="' + escapeAttr(r.photo) + '" style="width:100%;border-radius:10px;margin-top:6px;max-height:120px;object-fit:cover;">' : '';
+    var photo = safeImg(r.photo);
     L.popup({ closeButton: true, className: 'pp-popup', autoPan: true })
       .setLatLng(marker.getLatLng())
       .setContent(
-        '<div style="padding:10px 14px;max-width:220px;">' +
-          '<div style="font-size:12.5px;color:var(--ink);line-height:1.4;">' + escapeHtml(r.description || t('reportNoDesc')) + '</div>' +
-          photoHtml +
-          '<div style="font-size:11px;color:var(--ink-faint);margin-top:6px;">' + fmtEventTime(r.createdAt) + '</div>' +
-          '<button id="reportResolveBtn" style="margin-top:8px;width:100%;background:var(--brand);color:#fff;border:none;border-radius:10px;padding:8px;font-size:12.5px;font-weight:600;cursor:pointer;">' + t('markResolved') + '</button>' +
+        '<div class="report-popup">' +
+          '<p>' + escapeHtml(r.description || t('reportNoDesc')) + '</p>' +
+          (photo ? '<img src="' + escapeAttr(photo) + '" alt="">' : '') +
+          '<div class="when">' + fmtEventTime(r.createdAt) + '</div>' +
+          '<button class="primarybtn" id="reportResolveBtn">' + icon('check', 'sm') + t('markResolved') + '</button>' +
         '</div>'
       ).openOn(map);
     setTimeout(function () {
       var btn = document.getElementById('reportResolveBtn');
       if (!btn) return;
       btn.addEventListener('click', async function () {
-        try { await ReportsDB.resolve(r.id); } catch (e) { /* best-effort */ }
+        btn.classList.add('busy');
+        try { await ReportsDB.resolve(r.id); }
+        catch (e) { console.warn(e); btn.classList.remove('busy'); toast(t('errorSaving')); return; }
         map.closePopup();
         renderReportMarkers();
         toast(t('toastReportResolved'));
@@ -1733,27 +1875,24 @@
     }, 0);
   }
 
+
   /* ---------------- STATS ---------------- */
   function computeStats() {
     var list = state.stations.filter(function (s) { return !isFlagged(s); });
-    var total = list.length;
-    var healthy = 0;
-    var refillsWeek = 0;
-    var refillsTotal = 0;
-    var contributors = {};
-    var now = Date.now();
+    var tiers = { good: 0, warn: 0, bad: 0 };
+    var refillsWeek = 0, refillsTotal = 0, contributors = {}, now = Date.now();
     list.forEach(function (s) {
-      if (worstHealth(s) >= 85) healthy++;
+      tiers[markerTier(worstHealth(s))]++;
       if (s.createdBy) contributors[s.createdBy] = true;
       if (s.foodLastRefill && now - s.foodLastRefill < 7 * DAY_MS) refillsWeek++;
       if (s.waterLastRefill && now - s.waterLastRefill < 7 * DAY_MS) refillsWeek++;
       refillsTotal += (s.foodRefillCount || 0) + (s.waterRefillCount || 0);
     });
+    var total = list.length;
     return {
-      total: total,
-      healthyPct: total ? Math.round(100 * healthy / total) : 0,
-      refillsWeek: refillsWeek,
-      refillsTotal: refillsTotal,
+      total: total, tiers: tiers,
+      healthyPct: total ? Math.round(100 * tiers.good / total) : 0,
+      refillsWeek: refillsWeek, refillsTotal: refillsTotal,
       volunteers: Object.keys(contributors).length
     };
   }
@@ -1761,25 +1900,38 @@
   function renderStatsPill() {
     var st = computeStats();
     document.getElementById('statsPill').innerHTML =
-      '\uD83D\uDC3E <b>' + st.total + '</b> ' + t('statsStations') + ' \u00B7 <b>' + st.healthyPct + '%</b> ' + t('statsHealthy');
+      '<span><b>' + st.total + '</b> ' + t('statsPillStations') + '</span>' +
+      '<span class="sep" aria-hidden="true"></span>' +
+      '<span class="healthy-part"><b>' + st.healthyPct + '%</b> ' + t('statsPillHealthy') + '</span>';
+  }
+  function figure(n, label) {
+    return '<div class="figure"><div class="figure-num">' + n.toLocaleString(state.lang === 'sr' ? 'sr-Latn' : 'en') + '</div><div class="figure-label">' + label + '</div></div>';
   }
   document.getElementById('statsPill').addEventListener('click', function () {
     var st = computeStats();
+    var share = function (k) { return st.total ? (100 * st.tiers[k] / st.total) : 0; };
     document.getElementById('statsTitleText').textContent = t('communityStats');
     document.getElementById('statsBody').innerHTML =
-      '<div class="impact-title">' + t('impactTitle') + '</div>' +
-      '<div class="impact-grid">' +
-        '<div class="impact-tile"><div class="impact-num">' + st.total + '</div><div class="impact-label">' + t('impactStations') + '</div></div>' +
-        '<div class="impact-tile"><div class="impact-num">' + st.volunteers + '</div><div class="impact-label">' + t('impactMembers') + '</div></div>' +
-        '<div class="impact-tile"><div class="impact-num">' + st.refillsTotal + '</div><div class="impact-label">' + t('impactRefills') + '</div></div>' +
-        '<div class="impact-tile"><div class="impact-num">3+</div><div class="impact-label">' + t('impactCountries') + '</div></div>' +
+      '<div class="section">' +
+        '<h3 class="section-title">' + t('impactTitle') + '</h3>' +
+        '<div class="figures">' +
+          figure(st.total, t('impactStations')) + figure(st.volunteers, t('impactMembers')) + figure(st.refillsTotal, t('impactRefills')) +
+        '</div>' +
+        '<h3 class="section-title">' + t('statsHealthTitle') + '</h3>' +
+        '<div class="sharebar">' + ['good', 'warn', 'bad'].map(function (k) {
+          return '<span style="width:' + share(k) + '%; background:' + tierVar(k) + '"></span>';
+        }).join('') + '</div>' +
+        '<div class="sharelegend">' +
+          ['good', 'warn', 'bad'].map(function (k) {
+            return '<span><i class="statusdot" style="background:' + tierVar(k) + '"></i>' + t('stats' + capitalize(k)) + ' <b class="pct">' + st.tiers[k] + '</b></span>';
+          }).join('') +
+        '</div>' +
+        '<p class="stats-note">' + t('statsRefillLine', { n: st.refillsWeek }) + '. ' + t('simplifiedNote') + '</p>' +
       '</div>' +
-      '<div class="healthblock"><div class="hlabel"><span>' + st.healthyPct + '% ' + t('statsHealthyPct') + '</span></div>' +
-        '<div class="healthbar"><div class="fill" style="width:' + st.healthyPct + '%; background:' + getCss('--h-healthy') + '"></div></div></div>' +
-      '<div class="healthblock"><div class="hlabel"><span>' + t('statsRefillLine', {n: st.refillsWeek}) + '</span></div></div>' +
-      '<p style="font-size:12px;color:var(--ink-faint);margin-top:6px;">' + t('simplifiedNote') + '</p>' +
-      '<button class="secondarybtn" id="exportCsvBtn">' + t('exportData') + '</button>' +
-      '<button class="secondarybtn" id="aboutBtn">' + t('aboutScoutPaw') + '</button>';
+      '<div class="section stack">' +
+        '<button class="secondarybtn" id="exportCsvBtn">' + t('exportData') + '</button>' +
+        '<button class="secondarybtn" id="aboutBtn">' + t('aboutScoutPaw') + '</button>' +
+      '</div>';
     document.getElementById('exportCsvBtn').addEventListener('click', exportCSV);
     document.getElementById('aboutBtn').addEventListener('click', function () {
       closeSheet('stats');
@@ -1791,6 +1943,8 @@
   /* ---------------- CSV EXPORT ---------------- */
   function csvEscape(v) {
     var s = (v === null || v === undefined) ? '' : String(v);
+    // Station names are user text: stop spreadsheets from running them as formulas.
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     if (/[",\n]/.test(s)) s = '"' + s.replace(/"/g, '""') + '"';
     return s;
   }
@@ -1823,29 +1977,33 @@
 
   /* ---------------- FILTERS UI ---------------- */
   var FILTER_DEFS = [
-    { k: 'water', icon: ICON.water, labelKey: 'typeWater', tipKey: 'tipWater' },
-    { k: 'food', icon: ICON.food, labelKey: 'typeFood', tipKey: 'tipFood' },
-    { k: 'typeBoth', icon: ICON.both, labelKey: 'filterTypeBoth', tipKey: 'tipTypeBoth' },
-    { k: 'cats', icon: ICON.cats, labelKey: 'animalCats', tipKey: 'tipCats' },
-    { k: 'dogs', icon: ICON.dogs, labelKey: 'animalDogs', tipKey: 'tipDogs' },
-    { k: 'birds', icon: ICON.birds, labelKey: 'animalBirds', tipKey: 'tipBirds' },
-    { k: 'needsRefill', icon: '\u26A0\uFE0F', labelKey: 'filterNeedsRefill', tipKey: 'tipNeedsRefill' },
-    { k: 'hasNeeds', icon: '\uD83E\uDDE1', labelKey: 'filterHasNeeds', tipKey: 'tipHasNeeds' },
-    { k: 'recentlyAdded', icon: '\uD83C\uDD95', labelKey: 'filterRecentlyAdded', tipKey: 'tipRecentlyAdded' },
-    { k: 'nearMe', icon: '\uD83D\uDCCD', labelKey: 'filterNearMe', tipKey: 'tipNearMe' },
-    { k: 'mine', icon: '\u2B50', labelKey: 'filterMine', tipKey: 'tipMine' },
-    { k: 'showFlagged', icon: '\uD83D\uDEA9', labelKey: 'filterFlagged', tipKey: 'tipShowFlagged' },
-    { k: 'showReports', icon: '\uD83D\uDE91', labelKey: 'filterReports', tipKey: 'tipShowReports' }
+    { k: 'water', labelKey: 'typeWater', tipKey: 'tipWater' },
+    { k: 'food', labelKey: 'typeFood', tipKey: 'tipFood' },
+    { k: 'typeBoth', labelKey: 'filterTypeBoth', tipKey: 'tipTypeBoth' },
+    { k: 'cats', labelKey: 'animalCats', tipKey: 'tipCats' },
+    { k: 'dogs', labelKey: 'animalDogs', tipKey: 'tipDogs' },
+    { k: 'birds', labelKey: 'animalBirds', tipKey: 'tipBirds' },
+    { k: 'needsRefill', labelKey: 'filterNeedsRefill', tipKey: 'tipNeedsRefill' },
+    { k: 'hasNeeds', labelKey: 'filterHasNeeds', tipKey: 'tipHasNeeds' },
+    { k: 'recentlyAdded', labelKey: 'filterRecentlyAdded', tipKey: 'tipRecentlyAdded' },
+    { k: 'nearMe', labelKey: 'filterNearMe', tipKey: 'tipNearMe' },
+    { k: 'mine', labelKey: 'filterMine', tipKey: 'tipMine' },
+    { k: 'showFlagged', labelKey: 'filterFlagged', tipKey: 'tipShowFlagged' },
+    { k: 'showReports', labelKey: 'filterReports', tipKey: 'tipShowReports' }
   ];
   function anyFilterActive() {
     return FILTER_DEFS.some(function (f) { return state.filters[f.k]; });
   }
+  // A mouse wheel scrolls the single chip row sideways.
+  document.getElementById('filters').addEventListener('wheel', function (e) {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { this.scrollLeft += e.deltaY; e.preventDefault(); }
+  }, { passive: false });
   function renderFilters() {
     var host = document.getElementById('filters');
     host.innerHTML = FILTER_DEFS.map(function (f) {
       var active = state.filters[f.k] ? ' active' : '';
-      return '<div class="chip' + active + '" data-k="' + f.k + '" data-tip="' + escapeAttr(t(f.tipKey)) + '">' + f.icon + ' ' + t(f.labelKey) + '</div>';
-    }).join('') + (anyFilterActive() ? '<div class="chip chip-clear" id="clearFiltersChip" data-tip="' + escapeAttr(t('tipClearFilters')) + '">\u2715 ' + t('clearFilters') + '</div>' : '');
+      return '<button class="chip' + active + '" data-k="' + f.k + '" aria-pressed="' + !!state.filters[f.k] + '" data-tip="' + escapeAttr(t(f.tipKey)) + '">' + t(f.labelKey) + '</button>';
+    }).join('') + (anyFilterActive() ? '<button class="chip chip-clear" id="clearFiltersChip">' + t('clearFilters') + '</button>' : '');
     wireTooltips(host);
     host.querySelectorAll('.chip[data-k]').forEach(function (el) {
       el.addEventListener('click', function () {
@@ -1937,24 +2095,10 @@
     });
   });
 
-  /* ---------------- LANGUAGE TOGGLE ---------------- */
-  document.getElementById('langBtn').addEventListener('click', async function () {
-    state.lang = state.lang === 'en' ? 'sr' : 'en';
-    document.getElementById('langBtn').textContent = state.lang.toUpperCase();
-    document.documentElement.lang = state.lang;
-    var prefs = await loadPrefs();
-    prefs.lang = state.lang;
-    await savePrefs(prefs);
-    applyStaticText();
-    renderFilters();
-    renderMarkers();
-    renderStatsPill();
-  });
-
+  /* ---------------- LANGUAGE (switched in Settings) ---------------- */
   function applyStaticText() {
     searchInput.placeholder = t('searchPlaceholder');
     document.getElementById('locateBtn').setAttribute('aria-label', t('locateMe'));
-    document.getElementById('soundBtn').setAttribute('aria-label', t('soundToggle'));
     document.getElementById('addBtnText').textContent = t('addStation');
     document.getElementById('emptyTitle').textContent = t('emptyTitle');
     document.getElementById('emptyBody').textContent = t('emptyBody');
@@ -1962,9 +2106,6 @@
     document.getElementById('loadingText').textContent = t('loading');
     document.getElementById('onboardTitle').textContent = t('onboardTitle');
     document.getElementById('onboardDesc').textContent = t('onboardDesc');
-    document.getElementById('onboardFeat1').textContent = t('onboardFeat1');
-    document.getElementById('onboardFeat2').textContent = t('onboardFeat2');
-    document.getElementById('onboardFeat3').textContent = t('onboardFeat3');
     document.getElementById('onboardCta').textContent = t('onboardCta');
     document.getElementById('onboardNicknameLabel').textContent = t('fieldNickname');
     document.getElementById('onboardNickname').placeholder = t('nicknamePh');
@@ -1978,9 +2119,12 @@
     document.getElementById('legendRefillText').textContent = t('legendRefill');
     document.getElementById('legendFlaggedText').textContent = t('legendFlagged');
     document.getElementById('legendVerifyText').textContent = t('legendVerify');
+    document.getElementById('backendBannerText').textContent = t('backendDown');
+    document.getElementById('backendRetry').textContent = t('retry');
+    document.getElementById('settingsBtn').setAttribute('aria-label', t('settingsTitle'));
+    document.getElementById('statsPill').setAttribute('aria-label', t('communityStats'));
+    searchInput.setAttribute('aria-label', t('searchPlaceholder'));
 
-    document.getElementById('soundBtn').setAttribute('data-tip', t('tipSound'));
-    document.getElementById('langBtn').setAttribute('data-tip', t('tipLang'));
     document.getElementById('settingsBtn').setAttribute('data-tip', t('tipSettings'));
     document.getElementById('locateBtn').setAttribute('data-tip', t('tipLocate'));
     document.getElementById('urgentBtn').setAttribute('data-tip', t('tipUrgent'));
@@ -1998,16 +2142,14 @@
   function camel(s) { return s.replace(/_([a-z])/g, function (_, c) { return c.toUpperCase(); }); }
 
   /* ---------------- SETTINGS ---------------- */
-  function pillOpt(v, label, active) {
-    return '<div class="option' + (active ? ' on' : '') + '" data-v="' + v + '">' + label + '</div>';
-  }
+  function pillOpt(v, label, active) { return optionBtn(v, '', label, active); }
   async function renderSettingsBody() {
     var prefs = await loadPrefs();
     document.getElementById('settingsTitleText').textContent = t('settingsTitle');
     var body = document.getElementById('settingsBody');
     body.innerHTML =
-      '<div class="field"><label>' + t('fieldNickname') + '</label>' +
-        '<input type="text" id="setNickname" placeholder="' + t('nicknamePh') + '" value="' + escapeAttr(state.nickname) + '">' +
+      '<div class="field"><label for="setNickname">' + t('fieldNickname') + '</label>' +
+        '<input type="text" id="setNickname" maxlength="60" placeholder="' + t('nicknamePh') + '" value="' + escapeAttr(state.nickname) + '">' +
         '<div class="hint">' + t('settingsNicknameHint') + '</div></div>' +
       '<div class="field"><label>' + t('settingsTheme') + '</label>' +
         '<div class="optionrow" id="themeRow">' +
@@ -2056,7 +2198,6 @@
         p.colorblindMode = v;
         await savePrefs(p);
         applyColorblind(v);
-        cssCache = {};
         renderMarkers();
         renderStatsPill();
         renderSettingsBody();
@@ -2066,7 +2207,6 @@
       el.addEventListener('click', async function () {
         var v = el.getAttribute('data-v') === 'on';
         state.soundOn = v;
-        updateSoundBtn();
         var p = await loadPrefs();
         p.soundOn = v;
         await savePrefs(p);
@@ -2079,7 +2219,6 @@
         var v = el.getAttribute('data-v');
         if (v === state.lang) return;
         state.lang = v;
-        document.getElementById('langBtn').textContent = state.lang.toUpperCase();
         document.documentElement.lang = state.lang;
         var p = await loadPrefs();
         p.lang = state.lang;
@@ -2108,16 +2247,13 @@
     }
     body.innerHTML = list.map(function (s) {
       var pct = worstHealth(s);
-      var color = healthColor(pct);
       var dist = state.userLoc ? (haversineKm(state.userLoc, [s.lat, s.lng]).toFixed(1) + ' km') : '';
       var name = s.name || (s.type === 'water' ? t('typeWater') : s.type === 'food' ? t('typeFood') : t('typeBoth'));
-      var lastRefill = s.type === 'water' ? s.waterLastRefill : s.foodLastRefill;
-      return '<div class="urgentrow" data-id="' + s.id + '">' +
-        '<span class="updot" style="background:' + color + '"></span>' +
+      return '<button class="urgentrow" data-id="' + escapeAttr(s.id) + '">' + markerHtml(s) +
         '<div class="upinfo"><div class="upname">' + escapeHtml(name) + '</div>' +
-        '<div class="upmeta">' + t('lastRefill') + ': ' + fmtSince(lastRefill) + (dist ? ' · ' + dist : '') + '</div></div>' +
-        '<span class="uppct" style="color:' + color + '">' + pct + '%</span>' +
-      '</div>';
+        '<div class="upmeta">' + t('lastRefillWhen', { when: fmtSince(lastRefillOf(s)) }) + (dist ? ' · ' + dist : '') + '</div></div>' +
+        '<span class="uppct">' + pct + '%</span>' +
+      '</button>';
     }).join('');
     body.querySelectorAll('.urgentrow').forEach(function (el) {
       el.addEventListener('click', function () {
@@ -2149,13 +2285,13 @@
   function renderReportForm(latlng) {
     var body = document.getElementById('reportBody');
     body.innerHTML =
-      '<div class="locationcaption">📍 ' + latlng[0].toFixed(5) + ', ' + latlng[1].toFixed(5) + '</div>' +
-      '<div class="field"><label>' + t('reportFieldDesc') + '</label>' +
-        '<textarea id="rDesc" placeholder="' + t('reportDescPh') + '"></textarea></div>' +
+      '<div class="locationcaption">' + icon('pin', 'sm') + '<span>' + latlng[0].toFixed(5) + ', ' + latlng[1].toFixed(5) + '</span></div>' +
+      '<div class="field"><label for="rDesc">' + t('reportFieldDesc') + '</label>' +
+        '<textarea id="rDesc" maxlength="1000" placeholder="' + t('reportDescPh') + '"></textarea></div>' +
       '<div class="field"><label>' + t('fieldPhotos') + '</label>' +
         '<div class="photoupload" id="reportPhotoRow"></div></div>' +
-      '<div class="field"><label>' + t('reportFieldContact') + '</label>' +
-        '<input type="text" id="rContact" placeholder="' + t('reportContactPh') + '"></div>' +
+      '<div class="field"><label for="rContact">' + t('reportFieldContact') + '</label>' +
+        '<input type="text" id="rContact" maxlength="120" placeholder="' + t('reportContactPh') + '"></div>' +
       '<button class="primarybtn" id="reportSubmitBtn">' + t('reportSubmit') + '</button>';
     renderPhotoSlots('reportPhotoRow', reportPhotoFiles, reportPhotoPreviews);
     document.getElementById('reportSubmitBtn').addEventListener('click', function () { submitReport(latlng); });
@@ -2228,26 +2364,28 @@
     state.nickname = prefs.nickname || '';
     state.deviceId = prefs.deviceId;
     state.myStationIds = prefs.myStationIds || [];
+    state.myAdoptions = prefs.myAdoptions || [];
     state.lang = prefs.lang || 'en';
     state.soundOn = typeof prefs.soundOn === 'boolean' ? prefs.soundOn : true;
-    updateSoundBtn();
     applyTheme(prefs.themeMode);
     applyColorblind(!!prefs.colorblindMode);
-    document.getElementById('langBtn').textContent = state.lang.toUpperCase();
     document.documentElement.lang = state.lang;
     applyStaticText();
     wireTooltips();
     renderFilters();
 
-    try {
-      state.stations = await DB.load();
-    } catch (e) {
-      state.stations = [];
-      toast(t('errorLoading'));
-    }
-    renderMarkers();
-    renderStatsPill();
+    document.querySelectorAll('[data-legend]').forEach(function (el) {
+      var k = el.getAttribute('data-legend');
+      var pct = { good: 90, warn: 50, bad: 15, flagged: 0 }[k];
+      el.innerHTML = '<div class="st-marker ' + k + '">' + ringSvg(pct) + glyphHtml('water') + '</div>';
+    });
+
+    var slowTimer = setTimeout(function () { document.getElementById('loadingText').textContent = t('loadingSlow'); }, 6000);
+    await loadStations();
+    clearTimeout(slowTimer);
     document.getElementById('loading').classList.add('hidden');
+    booted = true;
+    if (forceLocal) toast(t('localModeNote'));
 
     if (!prefs.hasOnboarded) {
       showOnboarding();
@@ -2259,6 +2397,25 @@
     // Keep health colors/percentages fresh without any user action.
     setInterval(function () { renderMarkers(); renderStatsPill(); }, 5 * 60 * 1000);
   }
+
+  /* If the shared database can't be reached, say so where it stays visible
+     and offer a retry, instead of showing an empty map as if it were real. */
+  async function loadStations() {
+    try {
+      state.stations = await DB.load();
+      document.getElementById('backendBanner').classList.remove('show');
+    } catch (e) {
+      console.warn(e);
+      document.getElementById('backendBanner').classList.add('show');
+    }
+    renderMarkers();
+    renderStatsPill();
+  }
+  document.getElementById('backendRetry').addEventListener('click', function () {
+    var btn = this;
+    btn.classList.add('busy');
+    loadStations().then(function () { btn.classList.remove('busy'); });
+  });
 
   function showOnboarding() {
     document.getElementById('onboardNickname').value = state.nickname || '';
